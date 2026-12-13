@@ -16,7 +16,7 @@ uint64_t sensor_guard(struct qnxbpf_ctx *ctx)
     if (ctx->payload_len != sizeof(frame)) {
         /* A read or devctl without a frame is normal traffic. */
         if (ctx->op != QNXBPF_OP_WRITE) {
-            return QNXBPF_ACTION_PASS;
+            goto pass;
         }
         /* A write of another size could hide a second, unchecked frame. */
         qnxbpf_map_inc(QNXBPF_MAP_DROPPED, 1);
@@ -32,6 +32,7 @@ uint64_t sensor_guard(struct qnxbpf_ctx *ctx)
         return QNXBPF_ACTION_DROP;
     }
 
+pass:
     qnxbpf_map_inc(QNXBPF_MAP_PASSED, 1);
     return QNXBPF_ACTION_PASS;
 }

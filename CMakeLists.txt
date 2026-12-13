@@ -6,7 +6,6 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(QNXBPF_BUILD_TESTS "Build unit and benchmark tests" ON)
-option(QNXBPF_ENABLE_JIT  "Enable uBPF JIT backend when supported" ON)
 
 add_compile_options(-Wall -Wextra)
 

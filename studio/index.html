@@ -471,7 +471,6 @@ tr.inactive td { color: var(--ink-2); }
       <label class="aside" for="execMode">Mode</label>
       <select id="execMode" style="height:28px">
         <option value="0">W^X Interpreter</option>
-        <option value="1">JIT</option>
       </select>
     </div>
     <div class="composer">
@@ -926,8 +925,8 @@ function renderConnection() {
   }
 
   for (const id of ["sendMediated", "sendDirect"]) {
-    byId(id).disabled = connection.source !== "preview";
-    byId(id).title = connection.source === "preview" ? "" : "With a bridge, Studio draws only reported events";
+    byId(id).disabled = false;
+    byId(id).title = "";
   }
 }
 

@@ -966,6 +966,13 @@ static void serve_devices(void)
 
 int main(void)
 {
+    pthread_mutexattr_t lock_attr;
+    if (pthread_mutexattr_init(&lock_attr) == 0) {
+        (void)pthread_mutexattr_setprotocol(&lock_attr, PTHREAD_PRIO_INHERIT);
+        (void)pthread_mutex_init(&programs_lock, &lock_attr);
+        pthread_mutexattr_destroy(&lock_attr);
+    }
+
     shared_state = bpfd_shm_create();
     if (shared_state == NULL) {
         fprintf(stderr, "qnx-bpfd: cannot create shared memory %s: %s\n", QNXBPF_SHM_PATH,

@@ -68,11 +68,11 @@ All components are merged on `main`, cross-compiled with zero warnings on **QNX 
 |---|---|---|
 | Shared ABI | `include/qnxbpf_abi.h` | Verified (`_Static_assert` under QNX 14-bit `devctl()` limit) |
 | QNX 8.0 toolchains | `toolchain/qnx-x86_64.cmake`, `toolchain/qnx-aarch64le.cmake` | Verified with `QCC 12.2.0` (0 warnings) |
-| Verifier, ELF64 loader & eBPF VM | `src/vm/`, `tests/vm/` | Verified on QNX OS 8.0 (1,122 checks, 200k fuzzed programs) |
+| Verifier, ELF64 loader & eBPF VM | `src/vm/`, `tests/vm/` | Verified on QNX OS 8.0 (1,168 checks, 200k fuzzed programs, ASan/UBSan clean) |
 | `qnx-bpfd` resource manager & bridge | `src/bpfd/` | Verified live on QNX OS 8.0 (`/dev/qnx-bpf`, `/dev/sensor0`, `/dev/shmem/qnxbpf_maps`) |
 | Demo driver & RT control loop | `src/demo_targets/` | Verified live on QNX OS 8.0 (`/dev/priv/sensor0`, `rt_control_loop`) |
-| QNX 8.0 security policy | `secpol/qnxbpf.secpol` | Verified with `secpolcompile` (752-byte `secpol.bin`) |
-| Standard eBPF C filters & CLI | `bpf_progs/`, `cli/qnxbpf.py` | Verified with `clang 18 -target bpf` (4/4 filters, 31/31 CLI tests) |
+| QNX 8.0 security policy | `secpol/qnxbpf.secpol` | Verified live on QNX OS 8.0 (`secpolpush` + real kernel `EPERM` on `/dev/priv/sensor0`) |
+| Standard eBPF C filters & CLI | `bpf_progs/`, `cli/qnxbpf.py` | Verified with `clang 18 -target bpf` (4/4 filters, 32/32 CLI tests, 9/9 E2E tests with 0 TSan races) |
 | QNX-BPF Studio web dashboard | `studio/index.html`, `studio/server.py` | Verified (live bridge + honest preview mode) |
 | Interactive QNX 8.0 Codelab | `codelab/index.html`, `docs/QNX-PORTING-NOTES.md` | Complete 8-step standalone Codelab ($3,500 bonus track) |
 
@@ -88,7 +88,7 @@ This table maps each QNX OS 8.0 primitive directly to the production source file
 | `iofunc_read_verify()`, `MsgReply()` | Validate and answer mediated reads | `src/bpfd/bpfd_main.c:701` (`sensor_io_read`), `src/demo_targets/sensor_backend.c:79` |
 | `iofunc_devctl_default()`, `devctl()` codes | Control `/dev/qnx-bpf` and mediate `devctl` | `src/bpfd/bpfd_main.c:678,751`, `include/qnxbpf_abi.h:168-172` |
 | `MsgSendv()` | Carry device/control I/O between processes | `src/bpfd/bpfd_shm.c:322` (`bpfd_dev_devctl`) |
-| `secpol`, `secpolcompile`, `secpolpush` | Make private-path mediation mandatory | `secpol/qnxbpf.secpol` (compiles to 752-byte `secpol.bin`) |
+| `secpol`, `secpolcompile`, `secpolpush` | Make private-path mediation mandatory | `secpol/qnxbpf.secpol` (compiles to 880-byte `secpol.bin`) |
 | `SCHED_SPORADIC` | Bound eBPF probe worker CPU budget | `src/bpfd/bpfd_main.c:356` (`schedule_probe_workers`) |
 | `SCHED_FIFO` | Run 1 kHz control loop at real-time priority | `src/demo_targets/rt_control_loop.c:202` (`configure_realtime_thread`) |
 | `ThreadCtl(_NTO_TCTL_RUNMASK)` | Pin control loop (Core 0) and probes (Core 1) | `src/bpfd/bpfd_main.c:382`, `src/demo_targets/rt_control_loop.c:187` |
@@ -140,8 +140,6 @@ cmake --build build-x86_64
 cmake -S . -B build-aarch64le -DCMAKE_TOOLCHAIN_FILE=toolchain/qnx-aarch64le.cmake
 cmake --build build-aarch64le
 ```
-
-Until the `src/` directories merge, these commands configure the project but build no binaries.
 
 ### eBPF filter
 

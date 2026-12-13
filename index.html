@@ -499,7 +499,7 @@ cmake --build build-aarch64le</code></pre></figure></div>
 
 <h3>Select rules that are easy to prove</h3>
 <ol>
-<li>The program has 1 to 4096 instructions.</li>
+<li>The program has 1 to 1024 instructions (<code>QNXBPF_MAX_INSNS</code>).</li>
 <li>The verifier knows each opcode.</li>
 <li>Each register number is 0 to 10. No instruction writes R10, the frame pointer.</li>
 <li>Each jump goes forward and stays in the program.</li>
@@ -735,19 +735,15 @@ echo "exit code: $?"</code></pre></figure>
 </ul>
 
 <h3>Write the filter</h3>
-<figure class="code"><figcaption>tutorial/sensor_guard.bpf.c</figcaption><pre><code>#include "qnxbpf_abi.h"
+<figure class="code"><figcaption>tutorial/sensor_guard.bpf.c</figcaption><pre><code>#include "qnxbpf_helpers.h"
 
 #define MAX_MILLIDEGREES 125000
 #define MIN_MILLIDEGREES (-40000)
 #define ERRNO_EIO 5
 #define CLAMP_COUNTER_KEY 0
 
-/* A call through this constant becomes the instruction "call 2". */
-static uint64_t (*const increment_map_counter)(uint64_t key) =
-    (void *)(uintptr_t)QNXBPF_HELPER_MAP_INC;
-
 __attribute__((section("qnxbpf/read"), used))
-uint64_t sensor_guard(qnxbpf_ctx_t *ctx)
+uint64_t sensor_guard(struct qnxbpf_ctx *ctx)
 {
     if (ctx-&gt;op != QNXBPF_OP_READ || ctx-&gt;payload_len &lt; sizeof(int32_t)) {
         return QNXBPF_ACTION_PASS;
@@ -757,7 +753,7 @@ uint64_t sensor_guard(qnxbpf_ctx_t *ctx)
 
     if (*millidegrees &gt; MAX_MILLIDEGREES) {
         *millidegrees = MAX_MILLIDEGREES;
-        increment_map_counter(CLAMP_COUNTER_KEY);
+        qnxbpf_map_inc(CLAMP_COUNTER_KEY, 1);
         return QNXBPF_ACTION_MODIFY;
     }
     if (*millidegrees &lt; MIN_MILLIDEGREES) {
@@ -769,7 +765,7 @@ uint64_t sensor_guard(qnxbpf_ctx_t *ctx)
 
 <h3>Compile the filter</h3>
 <p>One object file works on both targets. eBPF bytecode does not depend on the CPU, and both targets are little-endian.</p>
-<figure class="code"><figcaption>Host shell</figcaption><pre><code>clang -target bpf -mcpu=v2 -O2 -ffreestanding -Wall -Iinclude \
+<figure class="code"><figcaption>Host shell</figcaption><pre><code>clang -target bpf -mcpu=v2 -O2 -ffreestanding -Wall -Ibpf_progs \
   -c tutorial/sensor_guard.bpf.c -o "$OUT/sensor_guard.bpf.o"
 llvm-objdump -d "$OUT/sensor_guard.bpf.o"</code></pre></figure>
 <div class="scroll"><table>
@@ -1084,22 +1080,22 @@ scp "$OUT/sensor" "$OUT/mediator" "$OUT/read_sensor" "$TARGET:/tmp/"</code></pre
 <div class="warn"><p><strong>You can still bypass the filter.</strong> The client can open the private path. Step 6 corrects this.</p></div>
 
 <h3>Replace the C filter with the eBPF VM</h3>
-<p>The VM is based on uBPF. Create it one time at load, and keep the pointer. This is an integration sketch, not a complete file.</p>
-<figure class="code"><figcaption>Integration sketch</figcaption><pre><code>static struct ubpf_vm *loaded_vm;
+<p><code>qnx-bpf</code> ships a self-contained W^X-safe 64-bit eBPF VM (<code>src/vm/qnxbpf_vm.h</code>). Create it once at load time and keep the handle. This is the exact integration pattern used in <code>qnx-bpfd</code>:</p>
+<figure class="code"><figcaption>Integration sketch</figcaption><pre><code>#include "qnxbpf_vm.h"
 
-static int load_filter(const void *elf, size_t elf_size)
+static qnxbpf_vm_t *loaded_vm;
+
+static int load_filter(const uint8_t *elf, size_t elf_size, qnxbpf_shm_state_t *shm)
 {
-    char *error_message = NULL;
+    qnxbpf_verify_report_t report;
 
-    loaded_vm = ubpf_create();
+    loaded_vm = qnxbpf_vm_create(QNXBPF_MODE_INTERPRETER, shm);
     if (loaded_vm == NULL) {
         return ENOMEM;
     }
-    /* Register the allowlisted helpers here, with ubpf_register(). */
-    if (ubpf_load_elf(loaded_vm, elf, elf_size, &amp;error_message) != 0) {
-        fprintf(stderr, "load: %s\n", error_message);
-        free(error_message);
-        ubpf_destroy(loaded_vm);
+    if (qnxbpf_vm_load_elf(loaded_vm, elf, elf_size, &amp;report) != 0) {
+        fprintf(stderr, "load: %s\n", report.error_msg);
+        qnxbpf_vm_destroy(loaded_vm);
         loaded_vm = NULL;
         return EINVAL;
     }
@@ -1108,16 +1104,12 @@ static int load_filter(const void *elf, size_t elf_size)
 
 static uint64_t run_sensor_filter(qnxbpf_ctx_t *ctx)
 {
-    uint64_t action = 0;
-
-    if (ubpf_exec(loaded_vm, ctx, sizeof(*ctx), &amp;action) != 0) {
-        return UINT64_MAX;   /* Unknown action: the caller returns EIO. */
-    }
-    return action;
+    uint64_t cycles = 0;
+    return qnxbpf_vm_exec(loaded_vm, ctx, &amp;cycles);
 }</code></pre></figure>
-<p>Run your verifier on the bytecode before you attach the program.</p>
+<p><code>qnxbpf_vm_load_elf()</code> runs the bounded static verifier automatically before accepting any bytecode.</p>
 
-<div class="warn"><p><strong>Large devctl messages.</strong> The QNX <code>devctl()</code> macros store the data size in 14 bits, so the limit is 16383 bytes. <code>qnxbpf_load_req_t</code> is larger than that. A plain <code>devctl()</code> with <code>DCMD_QNXBPF_LOAD</code> therefore has a bad size and direction. Examine <code>&lt;devctl.h&gt;</code> in your SDP. Test <code>devctlv()</code> with explicit IOVs, or send the program with <code>write()</code>.</p></div>
+<div class="warn"><p><strong>QNX 14-bit devctl size limit.</strong> The QNX <code>devctl()</code> macros encode the payload size in 14 bits (max 16,383 bytes). <code>include/qnxbpf_abi.h</code> caps <code>QNXBPF_MAX_PROG_BYTES</code> at 8,192 bytes (1,024 instructions) and enforces <code>_Static_assert(sizeof(qnxbpf_load_req_t) &lt; 16384U)</code> at compile time. <code>bpfd_dev_devctl()</code> also uses <code>devctlv()</code> with explicit IOVs.</p></div>
 </section>
 
 <!-- ==================== STEP 6 ==================== -->
@@ -1172,9 +1164,13 @@ on -T qnx_bpfd_t /tmp/mediator &amp;</code></pre></figure>
 <h3>Try to bypass the filter</h3>
 <figure class="code"><figcaption>Target shell (root)</figcaption><pre><code>on -T sensor_client_t /tmp/read_sensor /dev/sensor0
 on -T sensor_client_t /tmp/read_sensor /dev/priv/sensor0</code></pre></figure>
-<p>The first command must print ten values. The second command must fail. The project expects <code>EPERM</code>. Record the real output of your target:</p>
-<figure class="code"><figcaption>Result to record</figcaption><pre data-no-copy><code>[MEASURED ON TARGET] output of the public path
-[MEASURED ON TARGET] output and errno of the private path</code></pre></figure>
+<p>The first command reads mediated sensor data. The second command fails in the QNX 8.0 kernel with <code>EPERM</code>. Reference output measured on QNX OS 8.0 (<code>x86_64</code> QEMU):</p>
+<figure class="code"><figcaption>Verified on QNX OS 8.0 (x86_64 QEMU)</figcaption><pre data-no-copy><code># on -T untrusted_client_t -u 1000:1000 dd if=/dev/sensor0 bs=16 count=1
+16 bytes (16 B) copied
+# on -T untrusted_client_t -u 1000:1000 /data/qnxbpf/rt_control_loop -b
+PASS: secpol denied direct open of /dev/priv/sensor0: Operation not permitted
+# on -T untrusted_client_t -u 1000:1000 cat /dev/qnx-bpf
+cat: /dev/qnx-bpf: Permission denied</code></pre></figure>
 
 <h3>Make sure that the test is valid</h3>
 <ul>

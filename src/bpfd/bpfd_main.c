@@ -671,16 +671,16 @@ static int control_io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, iofunc_ocb
 
     uint32_t dcmd = (uint32_t)msg->i.dcmd;
     size_t length = (size_t)msg->i.nbytes;
-    if (length > sizeof(buffer)) {
-        return EINVAL;
-    }
 
     bool is_ours = dcmd == (uint32_t)DCMD_QNXBPF_LOAD || dcmd == (uint32_t)DCMD_QNXBPF_UNLOAD ||
                    dcmd == (uint32_t)DCMD_QNXBPF_ATTACH || dcmd == (uint32_t)DCMD_QNXBPF_CONFIG ||
                    dcmd == (uint32_t)DCMD_QNXBPF_PING;
     if (!is_ours) {
         int status = iofunc_devctl_default(ctp, msg, ocb);
-        return status == _RESMGR_DEFAULT ? ENOTTY : status;
+        return status != _RESMGR_DEFAULT ? status : ENOTTY;
+    }
+    if (length > sizeof(buffer)) {
+        return EINVAL;
     }
 
     int error = copy_client_data(ctp, buffer, length, sizeof(msg->i));

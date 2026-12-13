@@ -17,12 +17,7 @@ uint64_t chaos_fault(struct qnxbpf_ctx *ctx)
         return QNXBPF_ACTION_PASS;
     }
 
-    /*
-     * The increment and the lookup are two steps. If two threads run this
-     * program at the same time, one fault can move to a neighbour request.
-     */
-    qnxbpf_map_inc(QNXBPF_MAP_FAULT_COUNT, 1);
-    count = qnxbpf_map_lookup(QNXBPF_MAP_FAULT_COUNT);
+    count = qnxbpf_map_inc(QNXBPF_MAP_FAULT_COUNT, 1);
     if (count % FAULT_INTERVAL != 0) {
         return QNXBPF_ACTION_PASS;
     }

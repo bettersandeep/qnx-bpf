@@ -4,7 +4,7 @@
  * through /dev/sensor0 and the eBPF programs of qnx-bpfd.
  *
  *   read    returns one sensor_sample_t (16 bytes)
- *   write   takes one int32_t, the new center value
+ *   write   takes one 8-byte qnxbpf_sensor_frame_t or a 4-byte int32_t center value
  *   devctl  SENSOR_DCMD_RESET sets the sequence counter to zero
  */
 #include <errno.h>

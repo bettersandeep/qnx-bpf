@@ -151,6 +151,8 @@ class RealEndToEndTest(unittest.TestCase):
                 capture_output=True, text=True,
             )
             self.assertEqual(attach.returncode, 0, attach.stderr)
+            self.assertNotIn("program ID n/a", attach.stdout)
+            self.assertIn("program ID 0", attach.stdout)
 
             status = subprocess.run(
                 [sys.executable, str(CLI_PATH), "status", "--bridge", self.bridge_url],
@@ -160,7 +162,10 @@ class RealEndToEndTest(unittest.TestCase):
             self.assertIn("sensor_guard", status.stdout)
 
             spor = subprocess.run(
-                [sys.executable, str(CLI_PATH), "sporadic", "--bridge", self.bridge_url, "--disable"],
+                [
+                    sys.executable, str(CLI_PATH), "sporadic", "--bridge", self.bridge_url,
+                    "--enable", "--budget-ms", "2", "--period-ms", "20",
+                ],
                 capture_output=True, text=True,
             )
             self.assertEqual(spor.returncode, 0, spor.stderr)
@@ -170,6 +175,64 @@ class RealEndToEndTest(unittest.TestCase):
                 capture_output=True, text=True,
             )
             self.assertEqual(detach.returncode, 0, detach.stderr)
+
+    def test_05_studio_compile_attach_latency_hist_and_prog_id(self):
+        latency_src = (
+            '#include "qnxbpf_helpers.h"\n'
+            '__attribute__((section("qnxbpf/latency_hist"), used))\n'
+            'uint64_t latency_hist(struct qnxbpf_ctx *ctx)\n'
+            '{\n'
+            '    uint64_t now = qnxbpf_clock_cycles();\n'
+            '    uint64_t delta = now > ctx->timestamp_cycles ? now - ctx->timestamp_cycles : 0;\n'
+            '    uint32_t bucket = 0;\n'
+            '    if (delta > 0xFFFF) delta = 0xFFFF;\n'
+            '    if (delta >= 256) { bucket += 8; delta >>= 8; }\n'
+            '    if (delta >= 16)  { bucket += 4; delta >>= 4; }\n'
+            '    if (delta >= 4)   { bucket += 2; delta >>= 2; }\n'
+            '    if (delta >= 2)   { bucket += 1; }\n'
+            '    qnxbpf_map_inc(16 + bucket, 1);\n'
+            '    return QNXBPF_ACTION_PASS;\n'
+            '}\n'
+        )
+        code, body = http_json(
+            f"{self.studio_url}/api/control",
+            payload={
+                "action": "compile_attach",
+                "name": "latency_hist",
+                "target_path": "/dev/sensor0",
+                "exec_mode": 0,
+                "source": latency_src,
+                "human_reviewed": True,
+            },
+        )
+        if code == 422 and "BPF backend" in body.get("error", ""):
+            self.skipTest("clang BPF backend not installed")
+        self.assertEqual(code, 200, body)
+        self.assertTrue(body.get("ok"), body)
+        self.assertIn("prog_id", body)
+        prog_id = body["prog_id"]
+
+        code_det, det_body = http_json(
+            f"{self.bridge_url}/api/control",
+            payload={"action": "detach", "prog_id": prog_id},
+        )
+        self.assertEqual(code_det, 200, det_body)
+
+    def test_06_oversized_origin_rejected_with_403(self):
+        oversized_origin = "http://localhost:" + ("1" * 300)
+        code, body = http_json(
+            f"{self.bridge_url}/api/control",
+            payload={"action": "config", "sporadic_enabled": True, "stress_probe_active": False},
+            headers={"Origin": oversized_origin},
+        )
+        self.assertEqual(code, 403, body)
+
+        code2, body2 = http_json(
+            f"{self.studio_url}/api/control",
+            payload={"action": "config", "sporadic_enabled": True, "stress_probe_active": False},
+            headers={"Origin": "http://evil.example"},
+        )
+        self.assertEqual(code2, 403, body2)
 
 
 if __name__ == "__main__":

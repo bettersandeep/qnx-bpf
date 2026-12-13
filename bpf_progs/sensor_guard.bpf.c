@@ -33,6 +33,5 @@ uint64_t sensor_guard(struct qnxbpf_ctx *ctx)
     }
 
     qnxbpf_map_inc(QNXBPF_MAP_PASSED, 1);
-    qnxbpf_log_event(QNXBPF_ACTION_PASS, frame.msg_id, (uint64_t)frame.value);
     return QNXBPF_ACTION_PASS;
 }

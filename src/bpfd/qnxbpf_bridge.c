@@ -343,20 +343,29 @@ static void reset_text(text_t *text)
     text->overflowed = false;
 }
 
-static void send_result(connection_t *connection, const char *status, int error,
-                        const char *message)
+static void send_result_with_prog(connection_t *connection, const char *status, int error,
+                                  const char *message, bool has_prog_id, uint32_t prog_id)
 {
     text_t *text = &connection->text;
     reset_text(text);
     append_format(text, "{\"ok\":%s,\"errno\":%d,\"message\":", error == 0 ? "true" : "false",
                   error);
     append_json_string(text, message, strlen(message));
+    if (has_prog_id) {
+        append_format(text, ",\"prog_id\":%" PRIu32, prog_id);
+    }
     if (error != 0) {
         append_format(text, ",\"error\":");
         append_json_string(text, message, strlen(message));
     }
     append_format(text, "}\n");
     send_json(connection, status);
+}
+
+static void send_result(connection_t *connection, const char *status, int error,
+                        const char *message)
+{
+    send_result_with_prog(connection, status, error, message, false, 0U);
 }
 
 static void send_error(connection_t *connection, int error)
@@ -372,8 +381,8 @@ static void send_error(connection_t *connection, int error)
     send_result(connection, status, error, strerror(error));
 }
 
-/* Copies a header value. The result is empty if the header is not there. */
-static void copy_header(const char *headers, const char *name, char *value, size_t value_size)
+/* Copies a header value. Returns false if the header is present but exceeds value_size. */
+static bool copy_header(const char *headers, const char *name, char *value, size_t value_size)
 {
     value[0] = '\0';
     size_t name_length = strlen(name);
@@ -384,14 +393,16 @@ static void copy_header(const char *headers, const char *name, char *value, size
             const char *start = line + name_length + 1;
             start += strspn(start, " \t");
             size_t length = strcspn(start, "\r\n");
-            if (length < value_size) {
-                memcpy(value, start, length);
-                value[length] = '\0';
+            if (length >= value_size) {
+                return false;
             }
-            return;
+            memcpy(value, start, length);
+            value[length] = '\0';
+            return true;
         }
         line = strstr(line, "\r\n");
     }
+    return true;
 }
 
 /* Returns false if the request is malformed, too large or too slow. */
@@ -421,10 +432,15 @@ static bool read_request(int fd, request_t *request)
     if (sscanf(request->raw, "%7s %127s", request->method, request->path) != 2) {
         return false;
     }
-    copy_header(request->raw, "Origin", request->origin, sizeof(request->origin));
+    if (!copy_header(request->raw, "Origin", request->origin, sizeof(request->origin))) {
+        /* Mark oversized Origin as a non-local value so CORS/CSRF check rejects it with 403. */
+        snprintf(request->origin, sizeof(request->origin), "http://oversized-origin.invalid");
+    }
 
     char length_text[16];
-    copy_header(request->raw, "Content-Length", length_text, sizeof(length_text));
+    if (!copy_header(request->raw, "Content-Length", length_text, sizeof(length_text))) {
+        return false;
+    }
     unsigned long body_length = 0;
     if (length_text[0] != '\0') {
         char *end = NULL;
@@ -616,10 +632,28 @@ static int send_daemon_command(uint32_t dcmd, const void *send, size_t send_len,
     return error;
 }
 
-static int set_sporadic_isolation(bool enabled)
+static int set_sporadic_isolation(const char *body, bool enabled)
 {
     qnxbpf_config_req_t request = probe_schedule;
     request.sporadic_enabled = enabled ? 1U : 0U;
+    uint32_t val = 0;
+    if (body != NULL) {
+        if (parse_json_u32(body, "budget_ms", &val)) {
+            request.budget_ms = val;
+        }
+        if (parse_json_u32(body, "period_ms", &val)) {
+            request.period_ms = val;
+        }
+        if (parse_json_u32(body, "low_prio", &val)) {
+            request.low_prio = val;
+        }
+        if (parse_json_u32(body, "high_prio", &val)) {
+            request.high_prio = val;
+        }
+        if (parse_json_u32(body, "probe_core_mask", &val)) {
+            request.probe_core_mask = val;
+        }
+    }
     return send_daemon_command((uint32_t)DCMD_QNXBPF_CONFIG, &request, sizeof(request), NULL, 0);
 }
 
@@ -705,13 +739,16 @@ static int load_program_file(const char *body, uint32_t prog_id, char *report_me
     return error;
 }
 
-static int attach_program(uint32_t prog_id)
+static pthread_mutex_t load_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static int attach_program_path(uint32_t prog_id, const char *target_path)
 {
     qnxbpf_attach_req_t request;
     memset(&request, 0, sizeof(request));
     request.prog_id = prog_id;
     request.attach = 1U;
-    snprintf(request.target_path, sizeof(request.target_path), "%s", QNXBPF_PUB_SENSOR_PATH);
+    snprintf(request.target_path, sizeof(request.target_path), "%s",
+             target_path != NULL && target_path[0] != '\0' ? target_path : QNXBPF_PUB_SENSOR_PATH);
     return send_daemon_command((uint32_t)DCMD_QNXBPF_ATTACH, &request, sizeof(request), NULL, 0);
 }
 
@@ -725,54 +762,89 @@ static int detach_program(uint32_t prog_id)
     return send_daemon_command((uint32_t)DCMD_QNXBPF_ATTACH, &request, sizeof(request), NULL, 0);
 }
 
-static uint32_t pick_free_prog_id(void)
+static bool pick_free_prog_id(uint32_t *out_id)
 {
     const qnxbpf_shm_state_t *state = get_shared_state();
     if (state == NULL) {
-        return 0U;
+        *out_id = 0U;
+        return true;
     }
-    for (uint32_t i = 0; i < QNXBPF_MAX_PROGS; i++) {
-        if (state->progs[i].active == 0 && state->progs[i].insn_count == 0) {
-            return i;
+    qnxbpf_shm_state_t *snap = malloc(sizeof(*snap));
+    if (snap == NULL) {
+        return false;
+    }
+    bool ok = bpfd_shm_snapshot(state, snap);
+    bool found = false;
+    if (ok) {
+        for (uint32_t i = 0; i < QNXBPF_MAX_PROGS; i++) {
+            if (snap->progs[i].active == 0 && snap->progs[i].insn_count == 0) {
+                *out_id = i;
+                found = true;
+                break;
+            }
         }
     }
-    return 0U;
+    free(snap);
+    return found;
 }
 
-static int load_and_attach_b64(const char *body, uint32_t prog_id, char *report_message,
-                               size_t report_size)
+static int load_and_attach_b64(const char *body, bool has_prog_id, uint32_t *prog_id_io,
+                               char *report_message, size_t report_size)
 {
-    static char b64_buf[16384];
-    if (!parse_json_string(body, "code_b64", b64_buf, sizeof(b64_buf))) {
+    char *b64_buf = malloc(16384U);
+    if (b64_buf == NULL) {
+        return ENOMEM;
+    }
+    if (!parse_json_string(body, "code_b64", b64_buf, 16384U)) {
+        free(b64_buf);
         return EINVAL;
     }
     qnxbpf_load_req_t *request = calloc(1, sizeof(*request));
     if (request == NULL) {
+        free(b64_buf);
         return ENOMEM;
     }
     size_t decoded_len = 0;
     if (!decode_base64(b64_buf, request->code, sizeof(request->code), &decoded_len)) {
+        free(b64_buf);
         free(request);
         return EINVAL;
     }
-    request->prog_id = prog_id;
-    request->code_len = (uint32_t)decoded_len;
+    free(b64_buf);
+
     uint32_t exec_mode = QNXBPF_MODE_INTERPRETER;
-    if (parse_json_u32(body, "exec_mode", &exec_mode) && exec_mode <= QNXBPF_MODE_JIT) {
-        request->exec_mode = exec_mode;
+    if (find_json_value(body, "exec_mode") != NULL) {
+        if (!parse_json_u32(body, "exec_mode", &exec_mode) || exec_mode > QNXBPF_MODE_JIT) {
+            free(request);
+            return EINVAL;
+        }
     }
     uint32_t is_elf = 1U;
-    if (parse_json_u32(body, "is_elf", &is_elf)) {
-        request->is_elf = is_elf != 0 ? 1U : 0U;
-    } else {
-        request->is_elf = 1U;
+    if (find_json_value(body, "is_elf") != NULL) {
+        if (!parse_json_u32(body, "is_elf", &is_elf) || is_elf > 1U) {
+            free(request);
+            return EINVAL;
+        }
     }
-    if (!parse_json_string(body, "name", request->name, sizeof(request->name))) {
-        snprintf(request->name, sizeof(request->name), "probe_%u", prog_id);
-    }
+    request->code_len = (uint32_t)decoded_len;
+    request->exec_mode = exec_mode;
+    request->is_elf = is_elf;
     if (!parse_json_string(body, "target_path", request->target_path,
                            sizeof(request->target_path))) {
         snprintf(request->target_path, sizeof(request->target_path), "%s", QNXBPF_PUB_SENSOR_PATH);
+    }
+
+    pthread_mutex_lock(&load_lock);
+    uint32_t prog_id = *prog_id_io;
+    if (!has_prog_id && !pick_free_prog_id(&prog_id)) {
+        pthread_mutex_unlock(&load_lock);
+        free(request);
+        return ENOSPC;
+    }
+    *prog_id_io = prog_id;
+    request->prog_id = prog_id;
+    if (!parse_json_string(body, "name", request->name, sizeof(request->name))) {
+        snprintf(request->name, sizeof(request->name), "probe_%u", prog_id);
     }
 
     int error = send_daemon_command((uint32_t)DCMD_QNXBPF_LOAD, request, sizeof(*request), request,
@@ -780,14 +852,19 @@ static int load_and_attach_b64(const char *body, uint32_t prog_id, char *report_
     if (error == 0 && request->report.passed == 0) {
         request->report.error_msg[sizeof(request->report.error_msg) - 1U] = '\0';
         snprintf(report_message, report_size, "%s", request->report.error_msg);
+        pthread_mutex_unlock(&load_lock);
         free(request);
         return EINVAL;
     }
-    free(request);
-    if (error != 0) {
-        return error;
+    if (error == 0) {
+        error = attach_program_path(prog_id, request->target_path);
+        if (error != 0) {
+            send_daemon_command((uint32_t)DCMD_QNXBPF_UNLOAD, &prog_id, sizeof(prog_id), NULL, 0);
+        }
     }
-    return attach_program(prog_id);
+    pthread_mutex_unlock(&load_lock);
+    free(request);
+    return error;
 }
 
 static void handle_control(connection_t *connection)
@@ -799,12 +876,13 @@ static void handle_control(connection_t *connection)
     uint32_t prog_id = 0;
     bool has_enabled = parse_json_bool(body, "enabled", &enabled);
     bool has_prog_id = parse_prog_id(body, &prog_id);
+    bool reply_prog_id = false;
 
     int error = EINVAL;
     if (!parse_json_string(body, "action", action, sizeof(action))) {
         error = EINVAL;
     } else if (strcmp(action, "sporadic") == 0 && has_enabled) {
-        error = set_sporadic_isolation(enabled);
+        error = set_sporadic_isolation(body, enabled);
     } else if (strcmp(action, "stress") == 0 && has_enabled) {
         error = set_stress_probe(enabled);
     } else if (strcmp(action, "config") == 0) {
@@ -817,30 +895,34 @@ static void handle_control(connection_t *connection)
         } else {
             error = 0;
             if (has_sp) {
-                error = set_sporadic_isolation(sp_val);
+                error = set_sporadic_isolation(body, sp_val);
             }
             if (error == 0 && has_st) {
                 error = set_stress_probe(st_val);
             }
         }
     } else if (strcmp(action, "load_attach") == 0) {
-        if (!has_prog_id) {
-            prog_id = pick_free_prog_id();
-        }
-        error = load_and_attach_b64(body, prog_id, report_message, sizeof(report_message));
+        error = load_and_attach_b64(body, has_prog_id, &prog_id, report_message,
+                                    sizeof(report_message));
+        reply_prog_id = (error == 0);
     } else if (strcmp(action, "load") == 0 && has_prog_id) {
         error = load_program_file(body, prog_id, report_message, sizeof(report_message));
+        reply_prog_id = (error == 0);
     } else if (strcmp(action, "attach") == 0 && has_prog_id && has_enabled) {
-        error = enabled ? attach_program(prog_id) : detach_program(prog_id);
+        error = enabled ? attach_program_path(prog_id, QNXBPF_PUB_SENSOR_PATH)
+                        : detach_program(prog_id);
+        reply_prog_id = (error == 0);
     } else if (strcmp(action, "detach") == 0 && has_prog_id) {
         error = detach_program(prog_id);
+        reply_prog_id = (error == 0);
     } else if (strcmp(action, "unload") == 0 && has_prog_id) {
         error = send_daemon_command((uint32_t)DCMD_QNXBPF_UNLOAD, &prog_id, sizeof(prog_id), NULL,
                                     0);
+        reply_prog_id = (error == 0);
     }
 
     if (error == 0) {
-        send_result(connection, "200 OK", 0, "done");
+        send_result_with_prog(connection, "200 OK", 0, "done", reply_prog_id, prog_id);
     } else if (report_message[0] != '\0') {
         send_result(connection, "422 Unprocessable Content", error, report_message);
     } else {
@@ -970,8 +1052,9 @@ static bool parse_options(int argc, char **argv)
             config.listen_address = optarg;
             break;
         case 'p': {
-            unsigned long port = strtoul(optarg, NULL, 10);
-            if (port == 0 || port > UINT16_MAX) {
+            char *end = NULL;
+            unsigned long port = strtoul(optarg, &end, 10);
+            if (*optarg == '\0' || *end != '\0' || port == 0 || port > UINT16_MAX) {
                 return false;
             }
             config.port = (uint16_t)port;

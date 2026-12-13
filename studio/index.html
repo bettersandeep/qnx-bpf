@@ -388,15 +388,15 @@ tr.inactive td { color: var(--ink-2); }
         <text class="name" x="120" y="191" text-anchor="middle">untrusted_client_t</text>
         <text class="sub" x="120" y="216" text-anchor="middle">Untrusted client process</text>
       </g>
-      <g class="node" id="nodeDaemon" tabindex="0" role="button" data-detail="qnx-bpfd_t owns /dev/sensor0 and runs the attached eBPF programs on each request. /dev/qnx-bpf is its control path.">
+      <g class="node" id="nodeDaemon" tabindex="0" role="button" data-detail="qnx_bpfd_t owns /dev/sensor0 and runs the attached eBPF programs on each request. /dev/qnx-bpf is its control path.">
         <rect class="box" x="350" y="132" width="240" height="132" rx="8"/>
         <text class="name" x="470" y="161" text-anchor="middle">/dev/sensor0</text>
-        <text class="sub" x="470" y="181" text-anchor="middle">Mediated by qnx-bpfd_t</text>
+        <text class="sub" x="470" y="181" text-anchor="middle">Mediated by qnx_bpfd_t</text>
         <rect x="366" y="192" width="208" height="28" rx="5" fill="#0e3a47"/>
         <text id="daemonCounts" class="strong" x="470" y="211" text-anchor="middle">eBPF VM</text>
         <text class="sub" x="470" y="245" text-anchor="middle">Control: <tspan class="code">/dev/qnx-bpf</tspan></text>
       </g>
-      <g class="node" id="nodeDriver" tabindex="0" role="button" data-detail="sensor_drv_t serves /dev/priv/sensor0. secpol lets only qnx-bpfd_t connect to it.">
+      <g class="node" id="nodeDriver" tabindex="0" role="button" data-detail="sensor_drv_t serves /dev/priv/sensor0. secpol lets only qnx_bpfd_t connect to it.">
         <rect class="box" x="710" y="150" width="190" height="96" rx="8"/>
         <text class="name" x="805" y="191" text-anchor="middle">/dev/priv/sensor0</text>
         <text class="sub" x="805" y="216" text-anchor="middle">Driver: sensor_drv_t</text>
@@ -1381,32 +1381,21 @@ function clearChartHover() {
   drawHistogramChart();
 }
 
-const HELPER_DECLARATIONS = {
-  clock_cycles: "static uint64_t (*const clock_cycles)(void) = (void *)QNXBPF_HELPER_CLOCK_CYCLES;",
-  map_inc: "static uint64_t (*const map_inc)(uint32_t slot, uint64_t by) = (void *)QNXBPF_HELPER_MAP_INC;",
-  map_lookup: "static uint64_t (*const map_lookup)(uint32_t slot) = (void *)QNXBPF_HELPER_MAP_LOOKUP;",
-};
-
 const LATENCY_LINES = [
   "    /* log2 bucket of ClockCycles() since the request arrived */",
-  "    uint64_t delta = clock_cycles() - ctx->timestamp_cycles;",
+  "    uint64_t now = qnxbpf_clock_cycles();",
+  "    uint64_t delta = now > ctx->timestamp_cycles ? now - ctx->timestamp_cycles : 0;",
   "    uint32_t bucket = 0;",
   "    if (delta > 0xFFFF) delta = 0xFFFF;",
   "    if (delta >= 256) { bucket += 8; delta >>= 8; }",
   "    if (delta >= 16)  { bucket += 4; delta >>= 4; }",
   "    if (delta >= 4)   { bucket += 2; delta >>= 2; }",
   "    if (delta >= 2)   { bucket += 1; }",
-  "    map_inc(16 + bucket, 1);",
+  "    qnxbpf_map_inc(16 + bucket, 1);",
 ];
 
 function buildProbeSource(name, purpose, bodyLines) {
   const body = bodyLines.join("\n");
-  const declarations = [];
-  for (const [helper, declaration] of Object.entries(HELPER_DECLARATIONS)) {
-    if (body.includes(helper + "(")) {
-      declarations.push(declaration);
-    }
-  }
   return [
     "/* " + purpose + " */",
     '#include "qnxbpf_helpers.h"',
@@ -1498,7 +1487,7 @@ function draftProbeFromText(text) {
   const interval = text.match(/\bevery\s+(\d{1,6})(?:st|nd|rd|th)?\b/i);
   const every = interval ? Number(interval[1]) : 0;
   if (every > 1) {
-    lines.push("    uint64_t seen = map_lookup(40);", "    map_inc(40, 1);");
+    lines.push("    uint64_t seen = qnxbpf_map_lookup(40);", "    qnxbpf_map_inc(40, 1);");
     lines.push("    if (seen % " + every + " != " + (every - 1) + ")", "        return QNXBPF_ACTION_PASS;", "");
     understood.push("every " + every + " matches");
   }
@@ -1516,11 +1505,11 @@ function draftProbeFromText(text) {
     understood.push("return " + errnoName);
     name = "fault_probe";
   } else if (/\b(drop|block|deny|reject|discard)\b/i.test(text)) {
-    lines.push("    map_inc(41, 1);", "    return QNXBPF_ACTION_DROP;");
+    lines.push("    qnxbpf_map_inc(41, 1);", "    return QNXBPF_ACTION_DROP;");
     understood.push("drop");
     name = "drop_probe";
   } else {
-    lines.push("    map_inc(42, 1);", "    return QNXBPF_ACTION_PASS;");
+    lines.push("    qnxbpf_map_inc(42, 1);", "    return QNXBPF_ACTION_PASS;");
     understood.push("count and pass");
   }
   const purpose = text.replace(/[^\x20-\x7e]+/g, " ").replace(/\*\//g, "").trim();
@@ -1609,19 +1598,17 @@ function draftFromInput() {
 
 async function compileAndAttach() {
   const source = byId("source").value;
-  const nameMatch = source.match(/section\("qnxbpf\/([A-Za-z_]\w{0,62})"\)/);
-  if (!nameMatch) {
-    showStatus("composerStatus", 'The source needs a section("qnxbpf/<name>") attribute.', true);
-    return;
-  }
+  const sectionMatch = source.match(/section\("qnxbpf\/([A-Za-z_]\w{0,62})"\)/);
+  const funcMatch = source.match(/\buint64_t\s+([A-Za-z_]\w{0,62})\s*\(/);
+  const probeName = sectionMatch ? sectionMatch[1] : (funcMatch ? funcMatch[1] : "studio_probe");
   byId("attachButton").disabled = true;
-  showStatus("composerStatus", "Sending " + nameMatch[1] + " to the bridge...", false);
+  showStatus("composerStatus", "Sending " + probeName + " to the bridge...", false);
   let message;
   let isError = false;
   try {
     message = await sendControl({
       action: "compile_attach",
-      name: nameMatch[1],
+      name: probeName,
       target_path: "/dev/sensor0",
       exec_mode: Number(byId("execMode").value),
       source,

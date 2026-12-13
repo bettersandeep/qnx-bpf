@@ -576,8 +576,8 @@ uint64_t qnxbpf_vm_exec(qnxbpf_vm_t *vm, qnxbpf_ctx_t *ctx, uint64_t *exec_cycle
     uint64_t result = QNXBPF_ACTION_DROP;
     if (run_program(vm, &run, &fault_pc)) {
         result = run.regs[0];
-    } else if (vm->shm != NULL) {
-        char summary[sizeof(vm->shm->events[0].summary)];
+    } else if (vm->shm != NULL || vm->event_cb != NULL) {
+        char summary[sizeof(((qnxbpf_event_t *)0)->summary)];
         snprintf(summary, sizeof(summary), "vm fault: out-of-bounds access at insn %u", fault_pc);
         append_event(vm, run.client_pid, QNXBPF_ACTION_DROP, EFAULT, summary);
     }

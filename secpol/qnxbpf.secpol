@@ -77,8 +77,12 @@ allow qnxbpf_bridge_t qnx_bpfd_t:channel connect;
 
 # rt_ctrl_t: the 1 kHz control loop
 
+# mem_lock lets mlockall() pin the loop in memory.
 # Its stress threads read /dev/sensor0. Priority 50 and a runmask on its own
 # thread need no ability.
+allow rt_ctrl_t self:ability {
+    mem_lock
+};
 allow rt_ctrl_t qnx_bpfd_t:channel connect;
 
 # untrusted_client_t: any other application

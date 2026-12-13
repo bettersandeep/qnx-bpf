@@ -50,7 +50,8 @@ uint64_t bpfd_cycles(void)
 uint64_t bpfd_cycles_per_sec(void)
 {
 #ifdef __QNX__
-    return SYSPAGE_ENTRY(qtime)->cycles_per_sec;
+    uint64_t rate = SYSPAGE_ENTRY(qtime)->cycles_per_sec;
+    return rate != 0 ? rate : NANOSECONDS_PER_SECOND;
 #elif defined(__aarch64__)
     uint64_t freq;
     __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(freq));

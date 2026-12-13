@@ -58,11 +58,8 @@ int bpfd_dev_open(const char *path);
 int bpfd_dev_read(int fd, void *buffer, size_t capacity, size_t *received);
 int bpfd_dev_write(int fd, const void *data, size_t length);
 /*
- * Sends exactly send_len bytes and accepts up to recv_len bytes, whatever the
- * direction bits in dcmd say. DCMD_QNXBPF_LOAD needs this on QNX: its 33 KB
- * argument overflows the 14-bit size field, which corrupts the direction bits,
- * so plain devctl() would not send the program.
- * received and ret_val can be NULL.
+ * Sends exactly send_len bytes and accepts up to recv_len bytes using devctlv()
+ * with explicit IOVs. received and ret_val can be NULL.
  */
 int bpfd_dev_devctl(int fd, uint32_t dcmd, const void *send, size_t send_len,
                     void *recv, size_t recv_len, size_t *received, int32_t *ret_val);

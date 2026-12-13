@@ -11,9 +11,13 @@ The page can override the bridge for its own requests with the
 X-QNXBPF-Bridge header (the "Bridge" box in the Studio header bar).
 """
 import argparse
+import base64
 import http.client
 import json
 import os
+import subprocess
+import sys
+import tempfile
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -48,6 +52,21 @@ def is_valid_bridge_url(url):
     return parts.scheme in ("http", "https") and bool(parts.hostname) and has_only_origin
 
 
+def truncate_utf8(text, max_bytes):
+    raw = str(text).encode("utf-8")
+    if len(raw) <= max_bytes:
+        return raw.decode("utf-8")
+    return raw[:max_bytes].decode("utf-8", errors="ignore")
+
+
+def is_local_origin(origin):
+    try:
+        parts = urlsplit(origin)
+    except ValueError:
+        return False
+    return parts.scheme in ("http", "https") and parts.hostname in LOCAL_HOSTNAMES
+
+
 class StudioHandler(BaseHTTPRequestHandler):
     default_bridge = ""
     allow_custom_bridge = False
@@ -65,6 +84,10 @@ class StudioHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if not self.request_is_local():
+            return
+        origin = self.headers.get("Origin")
+        if origin is not None and not is_local_origin(origin):
+            self.send_json_error(403, "Origin is not allowed")
             return
         if not urlsplit(self.path).path.startswith("/api/"):
             self.send_json_error(404, "Not found")
@@ -101,33 +124,37 @@ class StudioHandler(BaseHTTPRequestHandler):
         if not isinstance(source, str) or not source.strip():
             self.send_json_error(400, "eBPF C source is required")
             return
-        import base64
-        import subprocess
-        import tempfile
         cli_path = Path(__file__).resolve().parent.parent / "cli" / "qnxbpf.py"
-        with tempfile.TemporaryDirectory() as tmpdir:
-            src_file = Path(tmpdir) / "probe.bpf.c"
-            obj_file = Path(tmpdir) / "probe.bpf.o"
-            src_file.write_text(source, encoding="utf-8")
-            comp = subprocess.run(
-                ["python3", str(cli_path), "compile", str(src_file), "-o", str(obj_file)],
-                capture_output=True, text=True, timeout=COMPILE_TIMEOUT_SECONDS,
-            )
-            if comp.returncode != 0:
-                self.send_json_error(422, (comp.stderr or comp.stdout or "compile failed").strip())
-                return
-            ver = subprocess.run(
-                ["python3", str(cli_path), "verify", str(obj_file)],
-                capture_output=True, text=True, timeout=COMPILE_TIMEOUT_SECONDS,
-            )
-            if ver.returncode != 0:
-                self.send_json_error(422, (ver.stdout or ver.stderr or "verifier rejected").strip())
-                return
-            elf_bytes = obj_file.read_bytes()
+        try:
+            with tempfile.TemporaryDirectory() as tmpdir:
+                src_file = Path(tmpdir) / "probe.bpf.c"
+                obj_file = Path(tmpdir) / "probe.bpf.o"
+                src_file.write_text(source, encoding="utf-8")
+                comp = subprocess.run(
+                    [sys.executable, str(cli_path), "compile", str(src_file), "-o", str(obj_file)],
+                    capture_output=True, text=True, timeout=COMPILE_TIMEOUT_SECONDS,
+                )
+                if comp.returncode != 0:
+                    self.send_json_error(422, (comp.stderr or comp.stdout or "compile failed").strip())
+                    return
+                ver = subprocess.run(
+                    [sys.executable, str(cli_path), "verify", str(obj_file)],
+                    capture_output=True, text=True, timeout=COMPILE_TIMEOUT_SECONDS,
+                )
+                if ver.returncode != 0:
+                    self.send_json_error(422, (ver.stdout or ver.stderr or "verifier rejected").strip())
+                    return
+                elf_bytes = obj_file.read_bytes()
+        except subprocess.TimeoutExpired:
+            self.send_json_error(504, "Compiler or verifier timed out")
+            return
+        except OSError as error:
+            self.send_json_error(500, "Failed to invoke compiler: %s" % error)
+            return
         forwarded = json.dumps({
             "action": "load_attach",
-            "name": str(payload.get("name", "studio_probe"))[:63],
-            "target_path": str(payload.get("target_path", "/dev/sensor0"))[:127],
+            "name": truncate_utf8(payload.get("name", "studio_probe"), 63),
+            "target_path": truncate_utf8(payload.get("target_path", "/dev/sensor0"), 127),
             "exec_mode": 1 if payload.get("exec_mode") == 1 else 0,
             "is_elf": 1,
             "code_b64": base64.b64encode(elf_bytes).decode("ascii"),
@@ -146,8 +173,16 @@ class StudioHandler(BaseHTTPRequestHandler):
         return False
 
     def forward_to_bridge(self, body):
+        path = urlsplit(self.path).path
+        if ".." in path.split("/"):
+            self.send_json_error(400, "Invalid path")
+            return
         requested_bridge = self.headers.get(BRIDGE_HEADER)
-        if requested_bridge and requested_bridge != self.default_bridge and not self.allow_custom_bridge:
+        if (
+            requested_bridge
+            and requested_bridge.rstrip("/") != self.default_bridge.rstrip("/")
+            and not self.allow_custom_bridge
+        ):
             self.send_json_error(403, "Custom bridge header disabled; start server with --allow-custom-bridge")
             return
         bridge = requested_bridge or self.default_bridge

@@ -5,12 +5,12 @@
  * Every report argument may be NULL.
  *
  * Helper calling convention (arguments in R1..R5, result in R0):
- *   CLOCK_CYCLES()               -> current cycle counter
- *   MAP_INC(key)                 -> new value, or 0 when the key is invalid
- *   MAP_UPDATE(key, value)       -> 0, or -1 when the key is invalid
- *   MAP_LOOKUP(key)              -> the value (not a pointer), or 0 when the key is invalid
- *   LOG_EVENT(action, err_code)  -> 0, or -1 when there is no shared memory
- *   GET_PID()                    -> client_pid of the intercepted request
+ *   CLOCK_CYCLES()                         -> current cycle counter
+ *   MAP_INC(key, delta)                    -> new value, or 0 when the key is invalid
+ *   MAP_UPDATE(key, value)                 -> 0, or -1 when the key is invalid
+ *   MAP_LOOKUP(key)                        -> the value (not a pointer), or 0 when the key is invalid
+ *   LOG_EVENT(action, err_code, detail)    -> 0, or -1 when no event sink is configured
+ *   GET_PID()                              -> client_pid of the intercepted request
  */
 #ifndef QNXBPF_VM_H
 #define QNXBPF_VM_H

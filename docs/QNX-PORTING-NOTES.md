@@ -61,14 +61,14 @@ Follow these rules:
 
 - Never map a page with `PROT_WRITE | PROT_EXEC`.
 - Do not give the daemon the separate ability for writable and executable memory.
-- Give `prot_exec` to the `qnx-bpfd_t` type only if you enable the JIT.
+- Give `prot_exec` to the `qnx_bpfd_t` type only if you enable the JIT.
 - If the mapping fails, report the error or use the interpreter. Do not relax W^X.
 - To replace a program, make a new mapping. Do not write to a live mapping.
 
 In the security policy, the JIT rule is one line:
 
 ```text
-allow qnx-bpfd_t self:ability { prot_exec };
+allow qnx_bpfd_t self:ability { prot_exec };
 ```
 
 A process that loads shared libraries with `dlopen()` can also need this ability.
@@ -184,15 +184,10 @@ Measure a batch of runs, then divide.
 
 The QNX `devctl()` command macros store the data size in 14 bits.
 The largest size is 16383 bytes.
-`qnxbpf_load_req_t` is 33128 bytes, so `DCMD_QNXBPF_LOAD` does not fit.
-The extra size bits change the direction bits of the command.
-The host fallback macros in the ABI header do not encode the size, so host tests cannot find this problem.
+`QNXBPF_MAX_PROG_BYTES` is capped at 8192 bytes (1024 instructions) so `sizeof(qnxbpf_load_req_t)` stays under 16383 bytes.
+`_Static_assert(sizeof(qnxbpf_load_req_t) < 16384U)` in `include/qnxbpf_abi.h` enforces this limit at compile time.
 
-`[VERIFY ON TARGET]` Test `devctlv()` with explicit IOVs, or send the program with `write()` in parts.
-The ABI owner must select the solution, because the header is frozen.
-
-The default receive buffer of a resource manager is also smaller than this request.
-Read the rest of the message with `resmgr_msgget()` and check the returned size.
+`bpfd_dev_devctl()` uses `devctlv()` with explicit IOVs, and `qnx-bpfd` reads full requests via `resmgr_msgget()`.
 
 ## References
 

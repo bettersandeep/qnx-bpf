@@ -34,7 +34,7 @@ We accept a measured latency cost to get fault isolation.
 ```text
    +------------------+        /dev/sensor0        +--------------------------+
    |  Client process  | <------------------------> |  qnx-bpfd                |
-   |  (no raw access) |         MsgSendv           |  type: qnx-bpfd_t        |
+   |  (no raw access) |         MsgSendv           |  type: qnx_bpfd_t        |
    +------------------+                            |                          |
             X                                      |  1. static verifier      |
             X  direct connection                   |  2. eBPF VM              |
@@ -55,7 +55,7 @@ We accept a measured latency cost to get fault isolation.
 ```
 
 1. The driver serves raw data on the private path `/dev/priv/sensor0`.
-2. `secpol` permits only `qnx-bpfd_t` to connect to the driver.
+2. `secpol` permits only `qnx_bpfd_t` to connect to the driver.
 3. `qnx-bpfd` serves the public path `/dev/sensor0`.
 4. For each read, the daemon gets raw data, runs the filter and applies the action.
 5. The daemon writes counters to shared memory. Readers never block it.
@@ -167,7 +167,7 @@ The boot script loads it with `secpolpush` before the servers start.
 2. Copy the binaries to the target with `scp`.
 3. Load the policy at boot with `secpolpush`.
 4. Start the sensor driver with `on -T <driver-type>`.
-5. Start the daemon with `on -T qnx-bpfd_t`.
+5. Start the daemon with `on -T qnx_bpfd_t`.
 6. Load and attach a filter with the CLI: `python3 cli/qnxbpf.py attach --bridge http://<target>:8765 --prog bpf_progs/sensor_guard.bpf.o --target /dev/sensor0 --mode interpreter`.
 7. Start QNX-BPF Studio: `python3 studio/server.py --bridge http://<target>:8765` and open `http://127.0.0.1:8080`.
 
@@ -176,7 +176,7 @@ Open the file in a browser. It needs no server and no network.
 
 ### Prove that there is no bypass
 
-Run a client as a type that is not `qnx-bpfd_t`:
+Run a client as a type that is not `qnx_bpfd_t`:
 
 - A read of `/dev/sensor0` must succeed, with filtered data.
 - A read of `/dev/priv/sensor0` must fail, also for root.

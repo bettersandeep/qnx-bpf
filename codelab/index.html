@@ -354,7 +354,7 @@ html:not(.js) .needs-js { display: none; }
 <desc id="d-desc">A client opens /dev/sensor0, which qnx-bpfd serves. The daemon runs the filter and reads the private path /dev/priv/sensor0 from the sensor driver. Secpol denies a direct client connection to the driver.</desc>
 <defs><marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z" fill="context-stroke"/></marker></defs>
 <rect x="10" y="30" width="160" height="80" rx="8"/><text x="90" y="65">Client process</text><text class="sub" x="90" y="87">sensor_client_t</text>
-<rect class="key" x="300" y="20" width="180" height="100" rx="8"/><text x="390" y="52">qnx-bpfd</text><text class="sub" x="390" y="74">verifier + eBPF VM</text><text class="sub" x="390" y="94">qnx-bpfd_t</text>
+<rect class="key" x="300" y="20" width="180" height="100" rx="8"/><text x="390" y="52">qnx-bpfd</text><text class="sub" x="390" y="74">verifier + eBPF VM</text><text class="sub" x="390" y="94">qnx_bpfd_t</text>
 <rect x="610" y="30" width="160" height="80" rx="8"/><text x="690" y="65">Sensor driver</text><text class="sub" x="690" y="87">sensor_drv_t</text>
 <line x1="170" y1="70" x2="298" y2="70" marker-end="url(#arrow)" marker-start="url(#arrow)"/><text class="sub" x="235" y="58">/dev/sensor0</text>
 <line x1="480" y1="70" x2="608" y2="70" marker-end="url(#arrow)" marker-start="url(#arrow)"/><text class="sub" x="545" y="58">/dev/priv/sensor0</text>
@@ -420,7 +420,7 @@ command -v secpolcompile</code></pre></figure>
 <p>Each command must give output. If clang shows no <code>bpf</code> target, install LLVM clang from your package manager. Apple clang does not include this target.</p>
 
 <h3>Get the repository</h3>
-<figure class="code"><figcaption>Host shell</figcaption><pre><code>git clone &lt;repository-url&gt; qnx-bpf
+<figure class="code"><figcaption>Host shell</figcaption><pre><code>git clone https://github.com/bettersandeep/qnx-bpf.git
 cd qnx-bpf
 mkdir -p tutorial</code></pre></figure>
 <p>You create each file of this codelab in <code>tutorial/</code>. Run all host commands from the repository root.</p>
@@ -1126,35 +1126,39 @@ static uint64_t run_sensor_filter(qnxbpf_ctx_t *ctx)
 <p class="time">Estimated time: 25 minutes</p>
 
 <p>A filter is mandatory only if no client can go around it. A QNX security policy gives each process a type. The kernel then permits only the connections that the policy names.</p>
-<p>The rule is on the channel, not on the path name. The driver owns the channel of <code>/dev/priv/sensor0</code>. Only <code>qnx-bpfd_t</code> can connect to it.</p>
+<p>The rule is on the channel, not on the path name. The driver owns the channel of <code>/dev/priv/sensor0</code>. Only <code>qnx_bpfd_t</code> can connect to it.</p>
 
 <h3>Write the policy</h3>
 <figure class="code"><figcaption>tutorial/qnx-bpf.secpol</figcaption><pre><code># One type for each role.
 type sensor_drv_t;
-type qnx-bpfd_t;
+type qnx_bpfd_t;
 type sensor_client_t;
 
 # Each server can attach only its own paths.
-allow_attach sensor_drv_t /dev/priv/sensor0;
-allow_attach qnx-bpfd_t /dev/sensor0;
-allow_attach qnx-bpfd_t /dev/qnx-bpf;
+allow_attach sensor_drv_t {
+    /dev/priv/sensor0
+};
+allow_attach qnx_bpfd_t {
+    /dev/sensor0
+    /dev/qnx-bpf
+};
 
 # The only route to the raw sensor is through the daemon.
-allow qnx-bpfd_t sensor_drv_t:channel connect;
-allow sensor_client_t qnx-bpfd_t:channel connect;
+allow qnx_bpfd_t sensor_drv_t:channel connect;
+allow sensor_client_t qnx_bpfd_t:channel connect;
 
 # There is no rule for sensor_client_t to sensor_drv_t.
 # A missing rule is a denial.
 
 allow sensor_drv_t self:ability { pathspace public_channel };
-allow qnx-bpfd_t self:ability { pathspace public_channel };</code></pre></figure>
+allow qnx_bpfd_t self:ability { pathspace public_channel };</code></pre></figure>
 
 <div class="warn"><p><strong>This is the mediation part of a policy, not a full system policy.</strong></p><p>Real processes also connect to system services, such as the logger and the console. Use <code>secpolgenerate</code> on a test target to find these rules. Review each generated rule before you accept it.</p></div>
 
 <h3>Compile the policy</h3>
 <figure class="code"><figcaption>Host shell</figcaption><pre><code>secpolcompile -o "$OUT/secpol.bin" tutorial/qnx-bpf.secpol
 scp "$OUT/secpol.bin" "$TARGET:/tmp/"</code></pre></figure>
-<p>If the compiler rejects a statement, compare it with the policy language reference of your SDP. If it rejects a hyphen in a type name, put the name in the form that the reference shows.</p>
+<p>Type names in QNX <code>secpol</code> use underscores (<code>qnx_bpfd_t</code>), not hyphens, and <code>allow_attach</code> takes a brace-enclosed path list.</p>
 
 <h3>Load the policy</h3>
 <p>The system loads the policy with <code>secpolpush</code> during startup. Add your rules to the policy of the image, then build the image again. Do not push a partial policy to a running system. It can block your own shell.</p>
@@ -1163,7 +1167,7 @@ scp "$OUT/secpol.bin" "$TARGET:/tmp/"</code></pre></figure>
 secpolpush
 # 3. Start each server with its own type.
 on -T sensor_drv_t /tmp/sensor &amp;
-on -T qnx-bpfd_t /tmp/mediator &amp;</code></pre></figure>
+on -T qnx_bpfd_t /tmp/mediator &amp;</code></pre></figure>
 
 <h3>Try to bypass the filter</h3>
 <figure class="code"><figcaption>Target shell (root)</figcaption><pre><code>on -T sensor_client_t /tmp/read_sensor /dev/sensor0

@@ -1,0 +1,861 @@
+/*
+ * qnxbpf-bridge: HTTP, JSON and SSE view of the qnx-bpf telemetry page.
+ *
+ *   GET  /api/state    One JSON object. Field names match qnxbpf_abi.h.
+ *   GET  /api/events   SSE. Each message is {"type":"event",...} for a new ring
+ *                      event, or {"type":"state",...} four times per second.
+ *   POST /api/control  One flat JSON object:
+ *     {"action":"sporadic","enabled":true}
+ *     {"action":"stress","enabled":true}
+ *     {"action":"load","prog_id":0,"file":"filter.bpf.o","jit":false}
+ *     {"action":"attach","prog_id":0,"enabled":true}
+ *     {"action":"unload","prog_id":0}
+ *
+ * POST /api/control can change what clients of the sensor see. For that reason
+ * the bridge listens on loopback unless -l says otherwise, refuses browser
+ * requests from origins other than localhost and -o, and loads programs only
+ * from the -d directory.
+ */
+#include <arpa/inet.h>
+#include <errno.h>
+#include <inttypes.h>
+#include <netinet/in.h>
+#include <pthread.h>
+#include <signal.h>
+#include <stdarg.h>
+#include <stdatomic.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "bpfd_shm.h"
+#include "qnxbpf_abi.h"
+
+#define MAX_CONNECTIONS      16
+#define MAX_REQUEST_BYTES    8192U
+#define MAX_JSON_BYTES       (256U * 1024U)
+#define SOCKET_TIMEOUT_SEC   5
+#define STREAM_INTERVAL_NS   250000000L
+
+typedef struct bridge_config {
+    const char *listen_address;
+    uint16_t port;
+    const char *allowed_origin; /* NULL = localhost origins only */
+    const char *program_dir;
+} bridge_config_t;
+
+/*
+ * Values that the "sporadic" action sends. The high priority is above the
+ * control loop (50). With isolation off, probes can therefore disturb the loop.
+ * With isolation on, they stay on core 1 and within 2 ms of each 10 ms.
+ */
+static const qnxbpf_config_req_t probe_schedule = {
+    .sporadic_enabled = 0,
+    .budget_ms = 2,
+    .period_ms = 10,
+    .low_prio = 8,
+    .high_prio = 55,
+    .probe_core_mask = 0x2,
+};
+
+static bridge_config_t config = {
+    .listen_address = "127.0.0.1",
+    .port = 8765,
+    .allowed_origin = NULL,
+    .program_dir = "bpf",
+};
+
+static atomic_int connection_count;
+
+static qnxbpf_shm_state_t *shared_state;
+static bool shared_state_is_writable;
+static pthread_mutex_t shared_state_lock = PTHREAD_MUTEX_INITIALIZER;
+
+typedef struct text {
+    char *data;
+    size_t length;
+    size_t capacity;
+    bool overflowed;
+} text_t;
+
+typedef struct request {
+    char raw[MAX_REQUEST_BYTES + 1U];
+    char method[8];
+    char path[128];
+    char origin[256]; /* empty = no Origin header */
+    const char *body;
+} request_t;
+
+typedef struct connection {
+    int fd;
+    request_t request;
+    qnxbpf_shm_state_t snapshot;
+    text_t text;
+} connection_t;
+
+/* Maps the page on first use, because the daemon can start after the bridge. */
+static qnxbpf_shm_state_t *get_shared_state(void)
+{
+    pthread_mutex_lock(&shared_state_lock);
+    if (shared_state == NULL) {
+        shared_state = bpfd_shm_open(true);
+        shared_state_is_writable = shared_state != NULL;
+        if (shared_state == NULL) {
+            shared_state = bpfd_shm_open(false);
+        }
+    }
+    qnxbpf_shm_state_t *state = shared_state;
+    pthread_mutex_unlock(&shared_state_lock);
+    return state;
+}
+
+__attribute__((format(printf, 2, 3)))
+static void append_format(text_t *text, const char *format, ...)
+{
+    if (text->overflowed) {
+        return;
+    }
+    size_t available = text->capacity - text->length;
+    va_list arguments;
+    va_start(arguments, format);
+    int written = vsnprintf(text->data + text->length, available, format, arguments);
+    va_end(arguments);
+    if (written < 0 || (size_t)written >= available) {
+        text->overflowed = true;
+        return;
+    }
+    text->length += (size_t)written;
+}
+
+/* value can come from a BPF program, so do not trust its end or its bytes. */
+static void append_json_string(text_t *text, const char *value, size_t max_length)
+{
+    append_format(text, "\"");
+    for (size_t i = 0; i < max_length && value[i] != '\0'; i++) {
+        unsigned char byte = (unsigned char)value[i];
+        if (byte == '"' || byte == '\\') {
+            append_format(text, "\\%c", byte);
+        } else if (byte < 0x20 || byte > 0x7E) {
+            append_format(text, "\\u%04x", byte);
+        } else {
+            append_format(text, "%c", byte);
+        }
+    }
+    append_format(text, "\"");
+}
+
+static void append_number_array(text_t *text, const uint64_t *values, size_t count)
+{
+    append_format(text, "[");
+    for (size_t i = 0; i < count; i++) {
+        append_format(text, "%s%" PRIu64, i == 0 ? "" : ",", values[i]);
+    }
+    append_format(text, "]");
+}
+
+static void append_program(text_t *text, const qnxbpf_prog_stats_t *program)
+{
+    append_format(text, "{\"active\":%" PRIu32 ",\"prog_id\":%" PRIu32 ",\"exec_mode\":%" PRIu32
+                        ",\"insn_count\":%" PRIu32 ",\"name\":",
+                  program->active, program->prog_id, program->exec_mode, program->insn_count);
+    append_json_string(text, program->name, sizeof(program->name));
+    append_format(text, ",\"target_path\":");
+    append_json_string(text, program->target_path, sizeof(program->target_path));
+    append_format(text, ",\"invocations\":%" PRIu64 ",\"passes\":%" PRIu64 ",\"drops\":%" PRIu64
+                        ",\"modifications\":%" PRIu64 ",\"injected_errors\":%" PRIu64,
+                  program->invocations, program->passes, program->drops, program->modifications,
+                  program->injected_errors);
+    append_format(text, ",\"total_cycles\":%" PRIu64 ",\"max_cycles\":%" PRIu64
+                        ",\"last_exec_ns\":%" PRIu64 "}",
+                  program->total_cycles, program->max_cycles, program->last_exec_ns);
+}
+
+static void append_rt_metrics(text_t *text, const qnxbpf_rt_metrics_t *rt)
+{
+    append_format(text, "{\"sporadic_enabled\":%" PRIu32 ",\"stress_probe_active\":%" PRIu32
+                        ",\"control_core\":%" PRIu32 ",\"probe_core\":%" PRIu32,
+                  rt->sporadic_enabled, rt->stress_probe_active, rt->control_core, rt->probe_core);
+    append_format(text, ",\"ticks_total\":%" PRIu64 ",\"deadline_misses\":%" PRIu64
+                        ",\"p50_jitter_ns\":%" PRIu64 ",\"p99_jitter_ns\":%" PRIu64
+                        ",\"max_jitter_ns\":%" PRIu64 ",\"hist_buckets\":",
+                  rt->ticks_total, rt->deadline_misses, rt->p50_jitter_ns, rt->p99_jitter_ns,
+                  rt->max_jitter_ns);
+    append_number_array(text, rt->hist_buckets, QNXBPF_HIST_BUCKETS);
+    append_format(text, "}");
+}
+
+static void append_event_fields(text_t *text, const qnxbpf_event_t *event)
+{
+    append_format(text, "\"seq\":%" PRIu64 ",\"timestamp_cycles\":%" PRIu64
+                        ",\"client_pid\":%" PRIu32 ",\"action\":%" PRIu32 ",\"prog_id\":%" PRIu32
+                        ",\"err_code\":%" PRId32 ",\"summary\":",
+                  event->seq, event->timestamp_cycles, event->client_pid, event->action,
+                  event->prog_id, event->err_code);
+    append_json_string(text, event->summary, sizeof(event->summary));
+}
+
+static const qnxbpf_event_t *oldest_event_plus(const qnxbpf_shm_state_t *state, uint32_t offset)
+{
+    return &state->events[(state->event_head + offset) % QNXBPF_EVENT_RING_SIZE];
+}
+
+static void append_state_fields(text_t *text, const qnxbpf_shm_state_t *state)
+{
+    append_format(text, "\"version\":%" PRIu32 ",\"cycles_per_sec\":%" PRIu64
+                        ",\"active_prog_count\":%" PRIu32 ",\"secpol_eperm_count\":%" PRIu32
+                        ",\"map_values\":",
+                  state->version, state->cycles_per_sec, state->active_prog_count,
+                  state->secpol_eperm_count);
+    append_number_array(text, state->map_values, QNXBPF_MAP_ENTRIES);
+
+    append_format(text, ",\"progs\":[");
+    bool is_first = true;
+    for (uint32_t i = 0; i < QNXBPF_MAX_PROGS; i++) {
+        /* A loaded program always has instructions. Skip the free slots. */
+        if (state->progs[i].insn_count == 0 && state->progs[i].active == 0) {
+            continue;
+        }
+        append_format(text, "%s", is_first ? "" : ",");
+        append_program(text, &state->progs[i]);
+        is_first = false;
+    }
+    append_format(text, "],\"rt\":");
+    append_rt_metrics(text, &state->rt);
+}
+
+static void append_event_array(text_t *text, const qnxbpf_shm_state_t *state)
+{
+    append_format(text, "[");
+    bool is_first = true;
+    for (uint32_t i = 0; i < QNXBPF_EVENT_RING_SIZE; i++) {
+        const qnxbpf_event_t *event = oldest_event_plus(state, i);
+        if (event->seq == 0) {
+            continue;
+        }
+        append_format(text, "%s{", is_first ? "" : ",");
+        append_event_fields(text, event);
+        append_format(text, "}");
+        is_first = false;
+    }
+    append_format(text, "]");
+}
+
+static bool send_all(int fd, const char *data, size_t length)
+{
+    while (length > 0) {
+        ssize_t count = send(fd, data, length, 0);
+        if (count == -1 && errno == EINTR) {
+            continue;
+        }
+        if (count <= 0) {
+            return false;
+        }
+        data += count;
+        length -= (size_t)count;
+    }
+    return true;
+}
+
+static bool starts_with_origin(const char *origin, const char *host)
+{
+    size_t length = strlen(host);
+    if (strncmp(origin, host, length) != 0) {
+        return false;
+    }
+    return origin[length] == '\0' || origin[length] == ':';
+}
+
+static bool is_allowed_origin(const char *origin)
+{
+    if (config.allowed_origin != NULL && strcmp(origin, config.allowed_origin) == 0) {
+        return true;
+    }
+    return starts_with_origin(origin, "http://localhost") ||
+           starts_with_origin(origin, "http://127.0.0.1");
+}
+
+static bool send_headers(connection_t *connection, const char *status, const char *content_type,
+                         const char *extra_headers)
+{
+    char cors[512] = "";
+    const char *origin = connection->request.origin;
+    if (origin[0] != '\0' && is_allowed_origin(origin)) {
+        snprintf(cors, sizeof(cors),
+                 "Access-Control-Allow-Origin: %s\r\n"
+                 "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
+                 "Access-Control-Allow-Headers: Content-Type\r\n",
+                 origin);
+    }
+
+    char headers[1024];
+    int length = snprintf(headers, sizeof(headers),
+                          "HTTP/1.1 %s\r\n"
+                          "Content-Type: %s\r\n"
+                          "Cache-Control: no-store\r\n"
+                          "Vary: Origin\r\n"
+                          "Connection: close\r\n"
+                          "%s%s\r\n",
+                          status, content_type, cors, extra_headers);
+    if (length < 0 || (size_t)length >= sizeof(headers)) {
+        return false;
+    }
+    return send_all(connection->fd, headers, (size_t)length);
+}
+
+static void send_json(connection_t *connection, const char *status)
+{
+    const text_t *text = &connection->text;
+    char content_length[64];
+    if (text->overflowed) {
+        send_headers(connection, "500 Internal Server Error", "application/json",
+                     "Content-Length: 0\r\n");
+        return;
+    }
+    snprintf(content_length, sizeof(content_length), "Content-Length: %zu\r\n", text->length);
+    if (send_headers(connection, status, "application/json", content_length)) {
+        send_all(connection->fd, text->data, text->length);
+    }
+}
+
+static void reset_text(text_t *text)
+{
+    text->length = 0;
+    text->overflowed = false;
+}
+
+static void send_result(connection_t *connection, const char *status, int error,
+                        const char *message)
+{
+    text_t *text = &connection->text;
+    reset_text(text);
+    append_format(text, "{\"ok\":%s,\"errno\":%d,\"message\":", error == 0 ? "true" : "false",
+                  error);
+    append_json_string(text, message, strlen(message));
+    append_format(text, "}\n");
+    send_json(connection, status);
+}
+
+static void send_error(connection_t *connection, int error)
+{
+    const char *status = "502 Bad Gateway";
+    if (error == EINVAL) {
+        status = "400 Bad Request";
+    } else if (error == EACCES || error == EPERM) {
+        status = "403 Forbidden";
+    } else if (error == EEXIST) {
+        status = "409 Conflict";
+    }
+    send_result(connection, status, error, strerror(error));
+}
+
+/* Copies a header value. The result is empty if the header is not there. */
+static void copy_header(const char *headers, const char *name, char *value, size_t value_size)
+{
+    value[0] = '\0';
+    size_t name_length = strlen(name);
+    const char *line = strstr(headers, "\r\n");
+    while (line != NULL) {
+        line += 2;
+        if (strncasecmp(line, name, name_length) == 0 && line[name_length] == ':') {
+            const char *start = line + name_length + 1;
+            start += strspn(start, " \t");
+            size_t length = strcspn(start, "\r\n");
+            if (length < value_size) {
+                memcpy(value, start, length);
+                value[length] = '\0';
+            }
+            return;
+        }
+        line = strstr(line, "\r\n");
+    }
+}
+
+/* Returns false if the request is malformed, too large or too slow. */
+static bool read_request(int fd, request_t *request)
+{
+    size_t received = 0;
+    char *header_end = NULL;
+    while (header_end == NULL) {
+        if (received == MAX_REQUEST_BYTES) {
+            return false;
+        }
+        ssize_t count = recv(fd, request->raw + received, MAX_REQUEST_BYTES - received, 0);
+        if (count <= 0) {
+            return false;
+        }
+        received += (size_t)count;
+        request->raw[received] = '\0';
+        header_end = strstr(request->raw, "\r\n\r\n");
+    }
+
+    /* Split headers from the body, but keep the last line end for copy_header(). */
+    char *body = header_end + 4;
+    header_end[2] = '\0';
+    if (sscanf(request->raw, "%7s %127s", request->method, request->path) != 2) {
+        return false;
+    }
+    copy_header(request->raw, "Origin", request->origin, sizeof(request->origin));
+
+    char length_text[16];
+    copy_header(request->raw, "Content-Length", length_text, sizeof(length_text));
+    unsigned long body_length = strtoul(length_text, NULL, 10);
+    size_t body_offset = (size_t)(body - request->raw);
+    if (body_length > MAX_REQUEST_BYTES - body_offset) {
+        return false;
+    }
+    while (received < body_offset + body_length) {
+        ssize_t count = recv(fd, request->raw + received, body_offset + body_length - received, 0);
+        if (count <= 0) {
+            return false;
+        }
+        received += (size_t)count;
+    }
+    request->raw[body_offset + body_length] = '\0';
+    request->body = body;
+    return true;
+}
+
+/*
+ * Finds the value of a key in a flat object. Returns NULL if it is not there.
+ * ponytail: this is a text search, so nested objects and escaped strings do not
+ * work. That is enough for the five commands. Use a real parser if they grow.
+ */
+static const char *find_json_value(const char *json, const char *key)
+{
+    char quoted_key[40];
+    snprintf(quoted_key, sizeof(quoted_key), "\"%s\"", key);
+
+    const char *match = strstr(json, quoted_key);
+    while (match != NULL) {
+        const char *cursor = match + strlen(quoted_key);
+        cursor += strspn(cursor, " \t\r\n");
+        if (*cursor == ':') {
+            cursor++;
+            return cursor + strspn(cursor, " \t\r\n");
+        }
+        match = strstr(match + 1, quoted_key);
+    }
+    return NULL;
+}
+
+static bool parse_json_string(const char *json, const char *key, char *value, size_t value_size)
+{
+    const char *start = find_json_value(json, key);
+    if (start == NULL || *start != '"') {
+        return false;
+    }
+    start++;
+    size_t length = strcspn(start, "\"\\");
+    if (start[length] != '"' || length >= value_size) {
+        return false;
+    }
+    memcpy(value, start, length);
+    value[length] = '\0';
+    return true;
+}
+
+static bool parse_json_bool(const char *json, const char *key, bool *value)
+{
+    const char *start = find_json_value(json, key);
+    if (start == NULL) {
+        return false;
+    }
+    if (strncmp(start, "true", 4) == 0) {
+        *value = true;
+        return true;
+    }
+    if (strncmp(start, "false", 5) == 0) {
+        *value = false;
+        return true;
+    }
+    return false;
+}
+
+static bool parse_prog_id(const char *json, uint32_t *prog_id)
+{
+    const char *start = find_json_value(json, "prog_id");
+    if (start == NULL || *start < '0' || *start > '9') {
+        return false;
+    }
+    unsigned long number = strtoul(start, NULL, 10);
+    if (number >= QNXBPF_MAX_PROGS) {
+        return false;
+    }
+    *prog_id = (uint32_t)number;
+    return true;
+}
+
+/* Returns 0 or an errno value, like all the control actions below. */
+static int send_daemon_command(uint32_t dcmd, const void *send, size_t send_len, void *recv,
+                               size_t recv_len)
+{
+    int fd = bpfd_dev_open(QNXBPF_DEV_PATH);
+    if (fd == -1) {
+        return errno;
+    }
+    int error = bpfd_dev_devctl(fd, dcmd, send, send_len, recv, recv_len, NULL, NULL);
+    close(fd);
+    return error;
+}
+
+static int set_sporadic_isolation(bool enabled)
+{
+    qnxbpf_config_req_t request = probe_schedule;
+    request.sporadic_enabled = enabled ? 1U : 0U;
+    return send_daemon_command((uint32_t)DCMD_QNXBPF_CONFIG, &request, sizeof(request), NULL, 0);
+}
+
+/* rt_control_loop owns the stress threads. They follow this flag. */
+static int set_stress_probe(bool enabled)
+{
+    qnxbpf_shm_state_t *state = get_shared_state();
+    if (state == NULL) {
+        return ENOENT;
+    }
+    if (!shared_state_is_writable) {
+        return EACCES;
+    }
+    uint64_t held = bpfd_shm_write_lock(state);
+    state->rt.stress_probe_active = enabled ? 1U : 0U;
+    bpfd_shm_write_unlock(state, held);
+    return 0;
+}
+
+static int read_program_file(const char *file_name, qnxbpf_load_req_t *request)
+{
+    /* Only a plain name: a path could make the bridge read any file. */
+    if (file_name[0] == '.' || strchr(file_name, '/') != NULL) {
+        return EINVAL;
+    }
+    char path[512];
+    int length = snprintf(path, sizeof(path), "%s/%s", config.program_dir, file_name);
+    if (length < 0 || (size_t)length >= sizeof(path)) {
+        return EINVAL;
+    }
+
+    FILE *file = fopen(path, "rb");
+    if (file == NULL) {
+        return errno;
+    }
+    size_t size = fread(request->code, 1, sizeof(request->code), file);
+    bool is_too_large = size == sizeof(request->code) && fgetc(file) != EOF;
+    bool has_failed = ferror(file) != 0;
+    fclose(file);
+    if (has_failed) {
+        return EIO;
+    }
+    if (size == 0 || is_too_large) {
+        return EINVAL;
+    }
+
+    request->code_len = (uint32_t)size;
+    request->is_elf = size >= 4 && memcmp(request->code, "\177ELF", 4) == 0 ? 1U : 0U;
+    snprintf(request->name, sizeof(request->name), "%s", file_name);
+    return 0;
+}
+
+/* report_message gets the verifier message if the program is rejected. */
+static int load_program_file(const char *body, uint32_t prog_id, char *report_message,
+                             size_t report_size)
+{
+    char file_name[QNXBPF_MAX_NAME];
+    if (!parse_json_string(body, "file", file_name, sizeof(file_name))) {
+        return EINVAL;
+    }
+    bool use_jit = false;
+    parse_json_bool(body, "jit", &use_jit);
+
+    qnxbpf_load_req_t *request = calloc(1, sizeof(*request));
+    if (request == NULL) {
+        return ENOMEM;
+    }
+    request->prog_id = prog_id;
+    request->exec_mode = use_jit ? QNXBPF_MODE_JIT : QNXBPF_MODE_INTERPRETER;
+    snprintf(request->target_path, sizeof(request->target_path), "%s", QNXBPF_PUB_SENSOR_PATH);
+
+    int error = read_program_file(file_name, request);
+    if (error == 0) {
+        error = send_daemon_command((uint32_t)DCMD_QNXBPF_LOAD, request, sizeof(*request), request,
+                                    sizeof(*request));
+    }
+    if (error == 0 && request->report.passed == 0) {
+        request->report.error_msg[sizeof(request->report.error_msg) - 1U] = '\0';
+        snprintf(report_message, report_size, "%s", request->report.error_msg);
+        error = EINVAL;
+    }
+    free(request);
+    return error;
+}
+
+static int attach_program(uint32_t prog_id, bool attach)
+{
+    qnxbpf_attach_req_t request;
+    memset(&request, 0, sizeof(request));
+    request.prog_id = prog_id;
+    request.attach = attach ? 1U : 0U;
+    snprintf(request.target_path, sizeof(request.target_path), "%s", QNXBPF_PUB_SENSOR_PATH);
+    return send_daemon_command((uint32_t)DCMD_QNXBPF_ATTACH, &request, sizeof(request), NULL, 0);
+}
+
+static void handle_control(connection_t *connection)
+{
+    const char *body = connection->request.body;
+    char action[16];
+    char report_message[128] = "";
+    bool enabled = false;
+    uint32_t prog_id = 0;
+    bool has_enabled = parse_json_bool(body, "enabled", &enabled);
+    bool has_prog_id = parse_prog_id(body, &prog_id);
+
+    int error = EINVAL;
+    if (!parse_json_string(body, "action", action, sizeof(action))) {
+        error = EINVAL;
+    } else if (strcmp(action, "sporadic") == 0 && has_enabled) {
+        error = set_sporadic_isolation(enabled);
+    } else if (strcmp(action, "stress") == 0 && has_enabled) {
+        error = set_stress_probe(enabled);
+    } else if (strcmp(action, "load") == 0 && has_prog_id) {
+        error = load_program_file(body, prog_id, report_message, sizeof(report_message));
+    } else if (strcmp(action, "attach") == 0 && has_prog_id && has_enabled) {
+        error = attach_program(prog_id, enabled);
+    } else if (strcmp(action, "unload") == 0 && has_prog_id) {
+        error = send_daemon_command((uint32_t)DCMD_QNXBPF_UNLOAD, &prog_id, sizeof(prog_id), NULL,
+                                    0);
+    }
+
+    if (error == 0) {
+        send_result(connection, "200 OK", 0, "done");
+    } else if (report_message[0] != '\0') {
+        send_result(connection, "422 Unprocessable Content", error, report_message);
+    } else {
+        send_error(connection, error);
+    }
+}
+
+static void handle_state(connection_t *connection)
+{
+    const qnxbpf_shm_state_t *state = get_shared_state();
+    if (state == NULL || !bpfd_shm_snapshot(state, &connection->snapshot)) {
+        send_result(connection, "503 Service Unavailable", EAGAIN, "telemetry is not available");
+        return;
+    }
+    text_t *text = &connection->text;
+    reset_text(text);
+    append_format(text, "{");
+    append_state_fields(text, &connection->snapshot);
+    append_format(text, ",\"events\":");
+    append_event_array(text, &connection->snapshot);
+    append_format(text, "}\n");
+    send_json(connection, "200 OK");
+}
+
+/* Returns the sequence number of the newest event that is now in the text. */
+static uint64_t append_new_events(text_t *text, const qnxbpf_shm_state_t *state, uint64_t last_seq)
+{
+    uint64_t newest_seq = oldest_event_plus(state, QNXBPF_EVENT_RING_SIZE - 1U)->seq;
+    if (newest_seq < last_seq) {
+        last_seq = 0; /* the daemon restarted and its numbers began again */
+    }
+    for (uint32_t i = 0; i < QNXBPF_EVENT_RING_SIZE; i++) {
+        const qnxbpf_event_t *event = oldest_event_plus(state, i);
+        if (event->seq <= last_seq) {
+            continue;
+        }
+        append_format(text, "id: %" PRIu64 "\ndata: {\"type\":\"event\",", event->seq);
+        append_event_fields(text, event);
+        append_format(text, "}\n\n");
+    }
+    return newest_seq;
+}
+
+static void handle_event_stream(connection_t *connection)
+{
+    const qnxbpf_shm_state_t *state = get_shared_state();
+    if (state == NULL) {
+        send_result(connection, "503 Service Unavailable", EAGAIN, "telemetry is not available");
+        return;
+    }
+    if (!send_headers(connection, "200 OK", "text/event-stream", "")) {
+        return;
+    }
+
+    const struct timespec interval = { .tv_sec = 0, .tv_nsec = STREAM_INTERVAL_NS };
+    text_t *text = &connection->text;
+    uint64_t last_seq = 0;
+    bool is_connected = true;
+    while (is_connected) {
+        if (bpfd_shm_snapshot(state, &connection->snapshot)) {
+            reset_text(text);
+            last_seq = append_new_events(text, &connection->snapshot, last_seq);
+            append_format(text, "data: {\"type\":\"state\",");
+            append_state_fields(text, &connection->snapshot);
+            append_format(text, "}\n\n");
+            is_connected = !text->overflowed && send_all(connection->fd, text->data, text->length);
+        }
+        nanosleep(&interval, NULL);
+    }
+}
+
+static void handle_request(connection_t *connection)
+{
+    const request_t *request = &connection->request;
+    if (!read_request(connection->fd, &connection->request)) {
+        send_result(connection, "400 Bad Request", EINVAL, "malformed request");
+        return;
+    }
+
+    bool is_get = strcmp(request->method, "GET") == 0;
+    bool is_post = strcmp(request->method, "POST") == 0;
+    if (strcmp(request->method, "OPTIONS") == 0) {
+        send_headers(connection, "204 No Content", "text/plain", "");
+    } else if (is_get && strcmp(request->path, "/api/state") == 0) {
+        handle_state(connection);
+    } else if (is_get && strcmp(request->path, "/api/events") == 0) {
+        handle_event_stream(connection);
+    } else if (is_post && strcmp(request->path, "/api/control") == 0) {
+        /* CORS does not stop a "simple" cross-site POST, so refuse it here. */
+        if (request->origin[0] != '\0' && !is_allowed_origin(request->origin)) {
+            send_result(connection, "403 Forbidden", EPERM, "origin is not allowed");
+        } else {
+            handle_control(connection);
+        }
+    } else {
+        send_result(connection, "404 Not Found", ENOENT, "no such endpoint");
+    }
+}
+
+static void *serve_connection(void *argument)
+{
+    connection_t *connection = argument;
+    handle_request(connection);
+    close(connection->fd);
+    free(connection->text.data);
+    free(connection);
+    atomic_fetch_sub(&connection_count, 1);
+    return NULL;
+}
+
+static void start_connection(int fd)
+{
+    const struct timeval timeout = { .tv_sec = SOCKET_TIMEOUT_SEC, .tv_usec = 0 };
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
+
+    if (atomic_fetch_add(&connection_count, 1) >= MAX_CONNECTIONS) {
+        atomic_fetch_sub(&connection_count, 1);
+        close(fd);
+        return;
+    }
+
+    connection_t *connection = calloc(1, sizeof(*connection));
+    char *buffer = malloc(MAX_JSON_BYTES);
+    if (connection != NULL && buffer != NULL) {
+        connection->fd = fd;
+        connection->text.data = buffer;
+        connection->text.capacity = MAX_JSON_BYTES;
+
+        pthread_t thread;
+        if (pthread_create(&thread, NULL, serve_connection, connection) == 0) {
+            pthread_detach(thread);
+            return;
+        }
+    }
+    atomic_fetch_sub(&connection_count, 1);
+    free(buffer);
+    free(connection);
+    close(fd);
+}
+
+static int open_listener(void)
+{
+    struct sockaddr_in address;
+    memset(&address, 0, sizeof(address));
+    address.sin_family = AF_INET;
+    address.sin_port = htons(config.port);
+    if (inet_pton(AF_INET, config.listen_address, &address.sin_addr) != 1) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    int listener = socket(AF_INET, SOCK_STREAM, 0);
+    if (listener == -1) {
+        return -1;
+    }
+    int reuse = 1;
+    setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
+    if (bind(listener, (const struct sockaddr *)&address, sizeof(address)) == -1 ||
+        listen(listener, 16) == -1) {
+        int saved_errno = errno;
+        close(listener);
+        errno = saved_errno;
+        return -1;
+    }
+    return listener;
+}
+
+static bool parse_options(int argc, char **argv)
+{
+    int option;
+    while ((option = getopt(argc, argv, "l:p:o:d:")) != -1) {
+        switch (option) {
+        case 'l':
+            config.listen_address = optarg;
+            break;
+        case 'p': {
+            unsigned long port = strtoul(optarg, NULL, 10);
+            if (port == 0 || port > UINT16_MAX) {
+                return false;
+            }
+            config.port = (uint16_t)port;
+            break;
+        }
+        case 'o':
+            config.allowed_origin = optarg;
+            break;
+        case 'd':
+            config.program_dir = optarg;
+            break;
+        default:
+            return false;
+        }
+    }
+    return optind == argc;
+}
+
+int main(int argc, char **argv)
+{
+    if (!parse_options(argc, argv)) {
+        fprintf(stderr, "usage: %s [-l address] [-p port] [-o allowed-origin] [-d program-dir]\n",
+                argv[0]);
+        return EXIT_FAILURE;
+    }
+    signal(SIGPIPE, SIG_IGN);
+
+    int listener = open_listener();
+    if (listener == -1) {
+        fprintf(stderr, "qnxbpf-bridge: cannot listen on %s:%u: %s\n", config.listen_address,
+                (unsigned)config.port, strerror(errno));
+        return EXIT_FAILURE;
+    }
+    printf("qnxbpf-bridge: http://%s:%u/api/state\n", config.listen_address,
+           (unsigned)config.port);
+    fflush(stdout);
+
+    for (;;) {
+        int fd = accept(listener, NULL, NULL);
+        if (fd == -1) {
+            /* For example EMFILE. Wait, so that the loop does not use a full core. */
+            const struct timespec pause = { .tv_sec = 0, .tv_nsec = 10000000L };
+            nanosleep(&pause, NULL);
+            continue;
+        }
+        start_connection(fd);
+    }
+}

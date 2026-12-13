@@ -7,7 +7,7 @@ target_link_libraries(bpfd_shm PUBLIC Threads::Threads)
 
 add_executable(qnxbpf-bridge qnxbpf_bridge.c)
 target_link_libraries(qnxbpf-bridge PRIVATE bpfd_shm)
-if(QNX)
+if(CMAKE_SYSTEM_NAME STREQUAL "QNX")
     target_link_libraries(qnxbpf-bridge PRIVATE socket)
 endif()
 

@@ -667,7 +667,7 @@ static int control_io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, iofunc_ocb
 
     uint32_t dcmd = (uint32_t)msg->i.dcmd;
     size_t length = (size_t)msg->i.nbytes;
-    if (msg->i.nbytes < 0 || length > sizeof(buffer)) {
+    if (length > sizeof(buffer)) {
         return EINVAL;
     }
 
@@ -755,7 +755,7 @@ static int sensor_io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, iofunc_ocb_
 
     uint32_t dcmd = (uint32_t)msg->i.dcmd;
     size_t length = (size_t)msg->i.nbytes;
-    if (msg->i.nbytes < 0 || length > QNXBPF_MAX_PAYLOAD) {
+    if (length > QNXBPF_MAX_PAYLOAD) {
         return EMSGSIZE;
     }
     size_t request_len = (dcmd & DCMD_SENDS_DATA) != 0 ? length : 0;

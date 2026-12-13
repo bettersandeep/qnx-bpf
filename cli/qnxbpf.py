@@ -982,6 +982,72 @@ def run_compile(args):
     return 0
 
 
+def format_instruction(pc, opcode, dst, src, offset, imm, next_imm=None):
+    if opcode == OP_EXIT:
+        return f"{pc:04d}: ({opcode:02x}) exit"
+    if opcode == OP_CALL:
+        helper_name = HELPER_NAMES.get(imm, f"unknown_{imm}")
+        return f"{pc:04d}: ({opcode:02x}) call {helper_name} (#{imm})"
+    if opcode == OP_JA:
+        return f"{pc:04d}: ({opcode:02x}) goto pc+{offset} (->{pc + 1 + offset})"
+    if opcode == OP_LDDW and next_imm is not None:
+        val64 = (next_imm << 32) | (imm & 0xFFFFFFFF)
+        return f"{pc:04d}: ({opcode:02x}) r{dst} = 0x{val64:x}ll"
+    return f"{pc:04d}: ({opcode:02x}) dst=r{dst} src=r{src} off={offset:+d} imm={imm}"
+
+
+def format_disassembly(source_name, program):
+    if len(program.code) % INSTRUCTION.size != 0:
+        raise ValueError("program bytecode length is not a multiple of 8")
+    count = len(program.code) // INSTRUCTION.size
+    lines = [f"Program: {program.name} ({source_name}, section {program.section}, {count} insns)"]
+    pc = 0
+    while pc < count:
+        opcode, regs, offset, imm = INSTRUCTION.unpack_from(program.code, pc * INSTRUCTION.size)
+        dst = regs & 0x0F
+        src = (regs >> 4) & 0x0F
+        if opcode == OP_LDDW and pc + 1 < count:
+            _, _, _, next_imm = INSTRUCTION.unpack_from(program.code, (pc + 1) * INSTRUCTION.size)
+            lines.append(format_instruction(pc, opcode, dst, src, offset, imm, next_imm))
+            pc += 2
+            continue
+        lines.append(format_instruction(pc, opcode, dst, src, offset, imm))
+        pc += 1
+    return "\n".join(lines)
+
+
+def run_dump(args):
+    program = parse_bpf_elf(Path(args.program).read_bytes())
+    print(format_disassembly(args.program, program))
+    return 0
+
+
+def run_feature(args):
+    lines = [
+        "qnx-bpf runtime features (bpftool-style capability matrix):",
+        f"  max_insns:      {MAX_INSNS}",
+        f"  max_prog_bytes: {MAX_PROG_BYTES}",
+        f"  exec_modes:     {', '.join(EXEC_MODES.keys())}",
+        "  helpers:        " + ", ".join(f"{k}:{v}" for k, v in sorted(HELPER_NAMES.items())),
+        "  isolation:      QNX secpol mandatory mediation + SCHED_SPORADIC + RUNMASK",
+    ]
+    if args.bridge:
+        try:
+            state = call_bridge(args.bridge, STATUS_ENDPOINT)
+            target = state.get("target") or {}
+            rt = state.get("rt") or {}
+            lines.append(f"  target_os:      {target.get('os', 'unknown')} {target.get('release', '')}".rstrip())
+            lines.append(f"  target_arch:    {target.get('machine', 'unknown')}")
+            lines.append(f"  cycles_per_sec: {state.get('cycles_per_sec', 0)}")
+            lines.append(f"  sporadic_on:    {bool(rt.get('sporadic_enabled', 0))}")
+        except (ValueError, OSError, http.client.HTTPException) as error:
+            if args.bridge_explicit:
+                raise
+            lines.append(f"  live_probe:     offline ({error})")
+    print("\n".join(lines))
+    return 0
+
+
 def run_verify(args):
     program, report = verify_object(Path(args.program).read_bytes())
     print(format_verify_report(args.program, program, report))
@@ -1076,6 +1142,14 @@ def build_argument_parser():
     verify_parser = commands.add_parser("verify", help="check a compiled program against the loader rules")
     verify_parser.add_argument("program", metavar="prog.bpf.o")
     verify_parser.set_defaults(run=run_verify)
+
+    dump_parser = commands.add_parser("dump", help="disassemble eBPF bytecode in an ELF object (like bpftool prog dump)")
+    dump_parser.add_argument("program", metavar="prog.bpf.o")
+    dump_parser.set_defaults(run=run_dump)
+
+    feature_parser = commands.add_parser("feature", help="show VM and target eBPF capabilities (like bpftool feature)")
+    feature_parser.add_argument("--bridge", default=None, help="optional bridge URL to probe live target")
+    feature_parser.set_defaults(run=run_feature, bridge_explicit=True)
 
     bridge_parser = argparse.ArgumentParser(add_help=False)
     bridge_parser.add_argument("--bridge", default=DEFAULT_BRIDGE, help="bridge URL (default: %(default)s)")

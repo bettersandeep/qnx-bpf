@@ -423,6 +423,16 @@ class BridgeTest(unittest.TestCase):
     def test_bad_bridge_url(self):
         self.assertEqual(run_cli("status", "--bridge", "file:///etc/hosts")[0], 1)
 
+    def test_feature_live_and_offline(self):
+        status, stdout, stderr = run_cli("feature")
+        self.assertEqual((status, stderr), (0, ""))
+        self.assertIn("max_insns:      1024", stdout)
+        self.assertIn("2:map_inc", stdout)
+
+        status2, stdout2, stderr2 = run_cli("feature", "--bridge", self.url)
+        self.assertEqual((status2, stderr2), (0, ""))
+        self.assertIn("cycles_per_sec:", stdout2)
+
 
 class VerifyCommandTest(unittest.TestCase):
     def test_report_and_exit_status(self):
@@ -433,6 +443,12 @@ class VerifyCommandTest(unittest.TestCase):
             self.assertEqual(status, 0)
             self.assertIn("5:log_event x1", stdout)
             self.assertIn("Verdict: PASSED", stdout)
+
+            dump_status, dump_out, dump_err = run_cli("dump", str(path))
+            self.assertEqual((dump_status, dump_err), (0, ""))
+            self.assertIn("call log_event (#5)", dump_out)
+            self.assertIn("exit", dump_out)
+
             path.write_bytes(build_elf(call(9) + PASS_PROGRAM))
             status, stdout, _ = run_cli("verify", str(path))
             self.assertEqual(status, 1)

@@ -657,6 +657,8 @@ static int set_sporadic_isolation(const char *body, bool enabled)
     return send_daemon_command((uint32_t)DCMD_QNXBPF_CONFIG, &request, sizeof(request), NULL, 0);
 }
 
+static pthread_rwlock_t shm_local_lock = PTHREAD_RWLOCK_INITIALIZER;
+
 /* rt_control_loop owns the stress threads. They follow this flag. */
 static int set_stress_probe(bool enabled)
 {
@@ -667,9 +669,11 @@ static int set_stress_probe(bool enabled)
     if (!shared_state_is_writable) {
         return EACCES;
     }
+    pthread_rwlock_wrlock(&shm_local_lock);
     uint64_t held = bpfd_shm_write_lock(state);
     state->rt.stress_probe_active = enabled ? 1U : 0U;
     bpfd_shm_write_unlock(state, held);
+    pthread_rwlock_unlock(&shm_local_lock);
     return 0;
 }
 
@@ -762,8 +766,9 @@ static int detach_program(uint32_t prog_id)
     return send_daemon_command((uint32_t)DCMD_QNXBPF_ATTACH, &request, sizeof(request), NULL, 0);
 }
 
-static bool pick_free_prog_id(uint32_t *out_id)
+static bool pick_free_prog_id(uint32_t *out_id, bool *needs_unload)
 {
+    *needs_unload = false;
     const qnxbpf_shm_state_t *state = get_shared_state();
     if (state == NULL) {
         *out_id = 0U;
@@ -773,7 +778,9 @@ static bool pick_free_prog_id(uint32_t *out_id)
     if (snap == NULL) {
         return false;
     }
+    pthread_rwlock_rdlock(&shm_local_lock);
     bool ok = bpfd_shm_snapshot(state, snap);
+    pthread_rwlock_unlock(&shm_local_lock);
     bool found = false;
     if (ok) {
         for (uint32_t i = 0; i < QNXBPF_MAX_PROGS; i++) {
@@ -781,6 +788,16 @@ static bool pick_free_prog_id(uint32_t *out_id)
                 *out_id = i;
                 found = true;
                 break;
+            }
+        }
+        if (!found) {
+            for (uint32_t i = 0; i < QNXBPF_MAX_PROGS; i++) {
+                if (snap->progs[i].active == 0) {
+                    *out_id = i;
+                    *needs_unload = true;
+                    found = true;
+                    break;
+                }
             }
         }
     }
@@ -836,10 +853,14 @@ static int load_and_attach_b64(const char *body, bool has_prog_id, uint32_t *pro
 
     pthread_mutex_lock(&load_lock);
     uint32_t prog_id = *prog_id_io;
-    if (!has_prog_id && !pick_free_prog_id(&prog_id)) {
+    bool needs_unload = false;
+    if (!has_prog_id && !pick_free_prog_id(&prog_id, &needs_unload)) {
         pthread_mutex_unlock(&load_lock);
         free(request);
         return ENOSPC;
+    }
+    if (needs_unload) {
+        send_daemon_command((uint32_t)DCMD_QNXBPF_UNLOAD, &prog_id, sizeof(prog_id), NULL, 0);
     }
     *prog_id_io = prog_id;
     request->prog_id = prog_id;
@@ -933,7 +954,13 @@ static void handle_control(connection_t *connection)
 static void handle_state(connection_t *connection)
 {
     const qnxbpf_shm_state_t *state = get_shared_state();
-    if (state == NULL || !bpfd_shm_snapshot(state, &connection->snapshot)) {
+    bool snapped = false;
+    if (state != NULL) {
+        pthread_rwlock_rdlock(&shm_local_lock);
+        snapped = bpfd_shm_snapshot(state, &connection->snapshot);
+        pthread_rwlock_unlock(&shm_local_lock);
+    }
+    if (!snapped) {
         send_result(connection, "503 Service Unavailable", EAGAIN, "telemetry is not available");
         return;
     }

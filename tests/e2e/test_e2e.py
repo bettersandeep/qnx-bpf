@@ -7,8 +7,12 @@ cli/qnxbpf.py attach/status/sporadic/detach, Studio proxy + compile_attach,
 and SSRF protection.
 """
 
+import base64
+import concurrent.futures
 import json
 import os
+import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -22,6 +26,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 BUILD_DIR = Path(os.environ.get("QNXBPF_BUILD_DIR", str(REPO_ROOT / "build")))
 CLI_PATH = REPO_ROOT / "cli" / "qnxbpf.py"
 STUDIO_SERVER = REPO_ROOT / "studio" / "server.py"
+STUDIO_HTML = REPO_ROOT / "studio" / "index.html"
 BPF_PROGS_DIR = REPO_ROOT / "bpf_progs"
 
 
@@ -233,6 +238,146 @@ class RealEndToEndTest(unittest.TestCase):
             headers={"Origin": "http://evil.example"},
         )
         self.assertEqual(code2, 403, body2)
+
+    def test_07_all_studio_presets_compile_verify_and_attach(self):
+        html = STUDIO_HTML.read_text(encoding="utf-8")
+        script = html.split("<script>", 1)[1]
+
+        # Guard against Round-1-style regressions: Studio C generators must use qnxbpf_* helpers.
+        self.assertIsNone(re.search(r'(?<![A-Za-z0-9_])(map_inc|map_lookup|clock_cycles)\(', script))
+
+        latency_match = re.search(r'const LATENCY_LINES = \[(.*?)\];', script, re.S)
+        self.assertIsNotNone(latency_match, "LATENCY_LINES not found in studio/index.html")
+        latency_lines = [json.loads(m) for m in re.findall(r'"(?:[^"\\]|\\.)*"', latency_match.group(1))]
+
+        presets_match = re.search(r'const PRESETS = \[(.*?)\n\];', script, re.S)
+        self.assertIsNotNone(presets_match, "PRESETS not found in studio/index.html")
+        preset_blocks = re.findall(
+            r'name:\s*"([a-z_]+)".*?body:\s*\[(.*?)\]',
+            presets_match.group(1),
+            re.S,
+        )
+        self.assertEqual([name for name, _ in preset_blocks],
+                         ["sensor_guard", "latency_hist", "chaos_fault", "stress_probe"])
+
+        for name, body_raw in preset_blocks:
+            body_lines = []
+            if "...LATENCY_LINES" in body_raw:
+                body_lines.extend(latency_lines)
+            for token in re.findall(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'', body_raw):
+                if token.startswith("'"):
+                    body_lines.append(token[1:-1])
+                else:
+                    body_lines.append(json.loads(token))
+            source = (
+                '#include "qnxbpf_helpers.h"\n\n'
+                f'__attribute__((section("qnxbpf/{name}"), used))\n'
+                f'uint64_t {name}(struct qnxbpf_ctx *ctx)\n'
+                "{\n"
+                + "\n".join(body_lines)
+                + "\n}\n"
+            )
+            code, body = http_json(
+                f"{self.studio_url}/api/control",
+                payload={
+                    "action": "compile_attach",
+                    "name": name,
+                    "target_path": "/dev/sensor0",
+                    "exec_mode": 0,
+                    "source": source,
+                    "human_reviewed": True,
+                },
+            )
+            if code == 422 and "BPF backend" in body.get("error", ""):
+                self.skipTest("clang BPF backend not installed")
+            self.assertEqual(code, 200, f"Preset {name} failed: {body}")
+            self.assertIn("prog_id", body)
+            code_det, det_body = http_json(
+                f"{self.bridge_url}/api/control",
+                payload={"action": "detach", "prog_id": body["prog_id"]},
+            )
+            self.assertEqual(code_det, 200, det_body)
+
+    def test_08_parallel_bridge_concurrency_stress(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            obj_path = Path(tmpdir) / "sensor_guard.bpf.o"
+            comp = subprocess.run(
+                [sys.executable, str(CLI_PATH), "compile", str(BPF_PROGS_DIR / "sensor_guard.bpf.c"), "-o", str(obj_path)],
+                capture_output=True, text=True,
+            )
+            if comp.returncode != 0 and "BPF backend" in (comp.stderr + comp.stdout):
+                self.skipTest("clang BPF backend not installed")
+            self.assertEqual(comp.returncode, 0, comp.stderr)
+            elf_b64 = base64.b64encode(obj_path.read_bytes()).decode("ascii")
+
+        def worker(idx):
+            code_s, state = http_json(f"{self.bridge_url}/api/state")
+            self.assertEqual(code_s, 200)
+            self.assertIn("rt", state)
+
+            code_c, cfg = http_json(
+                f"{self.bridge_url}/api/control",
+                payload={"action": "config", "sporadic_enabled": (idx % 2 == 0), "stress_probe_active": False},
+            )
+            self.assertEqual(code_c, 200, cfg)
+
+            code_a, att = http_json(
+                f"{self.bridge_url}/api/control",
+                payload={
+                    "action": "load_attach",
+                    "name": f"race_{idx}",
+                    "target_path": "/dev/sensor0",
+                    "exec_mode": 0,
+                    "is_elf": 1,
+                    "code_b64": elf_b64,
+                },
+            )
+            self.assertEqual(code_a, 200, att)
+            prog_id = att["prog_id"]
+            code_d, det = http_json(
+                f"{self.bridge_url}/api/control",
+                payload={"action": "detach", "prog_id": prog_id},
+            )
+            self.assertEqual(code_d, 200, det)
+            return prog_id
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(pool.map(worker, range(12)))
+        self.assertEqual(len(results), 12)
+
+    def test_09_http_parser_and_control_fuzz(self):
+        # Raw malformed HTTP inputs sent directly to qnxbpf-bridge must not crash it.
+        raw_payloads = [
+            b"GARBAGE\r\n\r\n",
+            b"POST /api/control HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: " + (b"9" * 60) + b"\r\n\r\n",
+            b"POST /api/control HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 5\r\n\r\n{",
+            b"GET /api/nonexistent HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+        ]
+        for raw in raw_payloads:
+            with socket.create_connection(("127.0.0.1", self.bridge_port), timeout=2) as sock:
+                sock.sendall(raw)
+                sock.shutdown(socket.SHUT_WR)
+                resp = sock.recv(512)
+                self.assertTrue(resp.startswith(b"HTTP/1.1 4"), f"Expected 4xx, got: {resp!r}")
+
+        # Bad control JSON fields must return 400 (never 500 or crash).
+        bad_controls = [
+            {"action": "load_attach", "name": "bad", "exec_mode": 99, "is_elf": 1, "code_b64": "AAAA"},
+            {"action": "load_attach", "name": "bad", "exec_mode": 0, "is_elf": 2, "code_b64": "AAAA"},
+            {"action": "load_attach", "name": "bad", "exec_mode": 0, "is_elf": 1, "code_b64": "!!!not-base64!!!"},
+            {"action": "unknown_action"},
+        ]
+        for payload in bad_controls:
+            code, body = http_json(f"{self.bridge_url}/api/control", payload=payload)
+            self.assertEqual(code, 400, f"Payload {payload} returned {code}: {body}")
+
+        # Studio path traversal must return 400.
+        code_trav, _ = http_json(f"{self.studio_url}/api/../etc/passwd")
+        self.assertIn(code_trav, (400, 404))
+
+        # Bridge must remain healthy after fuzzing.
+        code_ok, state = http_json(f"{self.bridge_url}/api/state")
+        self.assertEqual(code_ok, 200, state)
 
 
 if __name__ == "__main__":

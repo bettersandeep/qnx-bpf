@@ -990,6 +990,151 @@ static void run_benchmarks(void)
     benchmark_program("1000 instructions", long_program, sizeof(long_program));
 }
 
+static void test_ctx_header_write_protection(void)
+{
+    const int16_t readonly_offsets[] = {
+        (int16_t)offsetof(qnxbpf_ctx_t, magic),
+        (int16_t)offsetof(qnxbpf_ctx_t, version),
+        (int16_t)offsetof(qnxbpf_ctx_t, op),
+        (int16_t)offsetof(qnxbpf_ctx_t, client_pid),
+        (int16_t)offsetof(qnxbpf_ctx_t, client_tid),
+        (int16_t)offsetof(qnxbpf_ctx_t, dcmd),
+        (int16_t)offsetof(qnxbpf_ctx_t, timestamp_cycles),
+    };
+    for (size_t i = 0; i < sizeof(readonly_offsets) / sizeof(readonly_offsets[0]); i++) {
+        const qnxbpf_insn_t mutate[] = {
+            STORE_IMM(QBPF_SIZE_W, 1, readonly_offsets[i], 0x1337),
+            MOV_IMM(0, QNXBPF_ACTION_PASS),
+            EXIT,
+        };
+        qnxbpf_ctx_t ctx = make_ctx();
+        qnxbpf_ctx_t pristine = ctx;
+        CHECK_EQUAL(RUN(mutate, &ctx, NULL), QNXBPF_ACTION_DROP);
+        CHECK(memcmp(&ctx, &pristine, offsetof(qnxbpf_ctx_t, payload_len)) == 0);
+    }
+
+    /* A straddling 8-byte write starting 4 bytes before payload_len must also fault. */
+    const qnxbpf_insn_t straddle[] = {
+        STORE_IMM(QBPF_SIZE_DW, 1, (int16_t)(offsetof(qnxbpf_ctx_t, payload_len) - 4), 1),
+        MOV_IMM(0, QNXBPF_ACTION_PASS),
+        EXIT,
+    };
+    qnxbpf_ctx_t ctx = make_ctx();
+    CHECK_EQUAL(RUN(straddle, &ctx, NULL), QNXBPF_ACTION_DROP);
+}
+
+static void test_stack_isolation_and_unaligned_access(void)
+{
+    /* Unaligned 2-, 4-, and 8-byte stack accesses must succeed without UBSan faults. */
+    const qnxbpf_insn_t unaligned_prog[] = {
+        LD_IMM64(2, 0x0102030405060708ULL),
+        STORE(QBPF_SIZE_DW, 10, 2, -9),
+        STORE_IMM(QBPF_SIZE_W, 10, -15, 0x11223344),
+        STORE_IMM(QBPF_SIZE_H, 10, -19, 0x5566),
+        LOAD(QBPF_SIZE_DW, 0, 10, -9),
+        EXIT,
+    };
+    qnxbpf_ctx_t ctx = make_ctx();
+    CHECK_EQUAL(RUN(unaligned_prog, &ctx, NULL), 0x0102030405060708ULL);
+
+    /* Stack memory must be zeroed between executions on the same VM (no secret leak). */
+    const qnxbpf_insn_t write_secret[] = {
+        LD_IMM64(2, 0xdeadbeefcafebabeULL),
+        STORE(QBPF_SIZE_DW, 10, 2, -64),
+        MOV_IMM(0, QNXBPF_ACTION_PASS),
+        EXIT,
+    };
+    const qnxbpf_insn_t read_stack[] = {
+        LOAD(QBPF_SIZE_DW, 0, 10, -64),
+        EXIT,
+    };
+    qnxbpf_vm_t *vm = qnxbpf_vm_create(QNXBPF_MODE_INTERPRETER, NULL);
+    CHECK(qnxbpf_vm_load_raw(vm, (const uint8_t *)write_secret, sizeof(write_secret), NULL) == 0);
+    CHECK_EQUAL(qnxbpf_vm_exec(vm, &ctx, NULL), QNXBPF_ACTION_PASS);
+    CHECK(qnxbpf_vm_load_raw(vm, (const uint8_t *)read_stack, sizeof(read_stack), NULL) == 0);
+    CHECK_EQUAL(qnxbpf_vm_exec(vm, &ctx, NULL), 0);
+    qnxbpf_vm_destroy(vm);
+}
+
+static void test_div_zero_and_signed_edge_cases(void)
+{
+    /* Register div/mod by zero must yield 0 cleanly (no SIGFPE). */
+    const qnxbpf_insn_t reg_div0[] = {
+        MOV_IMM(0, 42),
+        MOV_IMM(2, 0),
+        INSN(QBPF_CLASS_ALU64 | QBPF_ALU_DIV | QBPF_SRC_REG, 0, 2, 0, 0),
+        EXIT,
+    };
+    const qnxbpf_insn_t reg_mod0[] = {
+        MOV_IMM(0, 42),
+        MOV_IMM(2, 0),
+        INSN(QBPF_CLASS_ALU32 | QBPF_ALU_MOD | QBPF_SRC_REG, 0, 2, 0, 0),
+        EXIT,
+    };
+    /* INT64_MIN / -1 in unsigned eBPF division must not trap. */
+    const qnxbpf_insn_t int64_min_div[] = {
+        LD_IMM64(0, 0x8000000000000000ULL),
+        MOV_IMM(2, -1),
+        INSN(QBPF_CLASS_ALU64 | QBPF_ALU_DIV | QBPF_SRC_REG, 0, 2, 0, 0),
+        EXIT,
+    };
+    /* Signed vs unsigned comparison of -1 against 1. */
+    const qnxbpf_insn_t signed_vs_unsigned_jmp[] = {
+        MOV_IMM(2, -1),
+        MOV_IMM(0, 1),
+        JUMP_IMM(QBPF_JMP_JSGT, 2, 1, 2), /* -1 > 1 signed is false */
+        JUMP_IMM(QBPF_JMP_JGT, 2, 1, 1),  /* UINT64_MAX > 1 unsigned is true -> skip */
+        MOV_IMM(0, 0),
+        EXIT,
+    };
+    qnxbpf_ctx_t ctx = make_ctx();
+    /* Register div by 0 yields 0; mod by 0 leaves dst unchanged (RFC 9669 eBPF ISA). */
+    CHECK_EQUAL(RUN(reg_div0, &ctx, NULL), 0);
+    CHECK_EQUAL(RUN(reg_mod0, &ctx, NULL), 42);
+    CHECK_EQUAL(RUN(int64_min_div, &ctx, NULL), 0);
+    CHECK_EQUAL(RUN(signed_vs_unsigned_jmp, &ctx, NULL), 1);
+}
+
+typedef struct {
+    int count;
+    uint32_t action;
+    int32_t err_code;
+    char summary[64];
+} test_cb_capture_t;
+
+static void capture_event_cb(void *user, uint32_t client_pid, uint32_t action,
+                             uint32_t prog_id, int32_t err_code, const char *summary)
+{
+    test_cb_capture_t *cap = user;
+    (void)client_pid;
+    (void)prog_id;
+    cap->count++;
+    cap->action = action;
+    cap->err_code = err_code;
+    snprintf(cap->summary, sizeof(cap->summary), "%s", summary ? summary : "");
+}
+
+static void test_event_callback_on_efault_without_shm(void)
+{
+    const qnxbpf_insn_t oob_load[] = {
+        LOAD(QBPF_SIZE_B, 2, 1, (int16_t)sizeof(qnxbpf_ctx_t)),
+        MOV_IMM(0, QNXBPF_ACTION_PASS),
+        EXIT,
+    };
+    qnxbpf_ctx_t ctx = make_ctx();
+    test_cb_capture_t cap = {0};
+
+    qnxbpf_vm_t *vm = qnxbpf_vm_create(QNXBPF_MODE_INTERPRETER, NULL);
+    qnxbpf_vm_set_event_callback(vm, capture_event_cb, &cap);
+    CHECK(qnxbpf_vm_load_raw(vm, (const uint8_t *)oob_load, sizeof(oob_load), NULL) == 0);
+    CHECK_EQUAL(qnxbpf_vm_exec(vm, &ctx, NULL), QNXBPF_ACTION_DROP);
+    CHECK_EQUAL(cap.count, 1);
+    CHECK_EQUAL(cap.action, QNXBPF_ACTION_DROP);
+    CHECK_EQUAL(cap.err_code, EFAULT);
+    CHECK(strstr(cap.summary, "vm fault") != NULL);
+    qnxbpf_vm_destroy(vm);
+}
+
 int main(void)
 {
     test_verifier_accepts_valid_program();
@@ -1015,6 +1160,10 @@ int main(void)
     test_vm_life_cycle();
     test_elf_loads_and_runs();
     test_elf_rejects_malformed_files();
+    test_ctx_header_write_protection();
+    test_stack_isolation_and_unaligned_access();
+    test_div_zero_and_signed_edge_cases();
+    test_event_callback_on_efault_without_shm();
     test_random_programs();
     run_benchmarks();
 

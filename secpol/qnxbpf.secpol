@@ -1,0 +1,87 @@
+# qnx-bpf security policy for QNX OS 8.0
+#
+#   untrusted_client_t ---> /dev/sensor0 (qnx_bpfd_t) ---> /dev/priv/sensor0 (sensor_drv_t)
+#          |                                                      ^
+#          +------------------- no rule, so denied ---------------+
+#
+# Everything that no rule allows is denied. There are no "deny" rules: access is
+# refused because the allow rule is not there.
+#
+# Build (on the development host, after you source qnxsdp-env.sh):
+#
+#   secpolcompile -o secpol.bin secpol/qnxbpf.secpol
+#
+# secpolcompile reads all its input files as one policy. A real image must give
+# the policy files of its other processes in the same command.
+#
+# Activate (on the target, as early as possible in the startup script):
+#
+#   secpolpush /proc/boot/secpol.bin
+#
+# A policy can be pushed once per boot. To change it, replace secpol.bin in the
+# image and restart the target.
+#
+# Start each process with its type:
+#
+#   on -T sensor_drv_t       sensor_backend &
+#   on -T qnx_bpfd_t         qnx-bpfd &
+#   on -T rt_ctrl_t          rt_control_loop &
+#   on -T untrusted_client_t -u 1000:0 rt_control_loop -b
+#
+# The process that runs "on -T" must itself have the settypeid ability for these
+# types. That rule belongs in the policy of your launcher, not in this file.
+
+type sensor_drv_t;
+type qnx_bpfd_t;
+type rt_ctrl_t;
+type untrusted_client_t;
+
+# sensor_drv_t: the hardware driver
+
+# pathspace:       add names to the path space with resmgr_attach()
+# public_channel:  create a channel that other processes can connect to
+allow sensor_drv_t self:ability {
+    pathspace
+    public_channel
+};
+
+# Only this type can mount the private path.
+allow_attach sensor_drv_t {
+    /dev/priv/sensor0
+};
+
+# qnx_bpfd_t: the mediation daemon
+
+# prot_exec is not in this list on purpose. The interpreter does not need memory
+# that is writable and executable. Add prot_exec only if you use JIT mode.
+allow qnx_bpfd_t self:ability {
+    pathspace
+    public_channel
+};
+
+# Only this type can mount the control device and the public sensor path.
+allow_attach qnx_bpfd_t {
+    /dev/qnx-bpf
+    /dev/sensor0
+};
+
+# The only rule that permits a connection to the sensor driver. This is what
+# makes the mediation mandatory. Do not add a second rule for sensor_drv_t.
+allow qnx_bpfd_t sensor_drv_t:channel connect;
+
+# rt_ctrl_t: the 1 kHz control loop
+
+# Its stress threads read /dev/sensor0. Priority 50 and a runmask on its own
+# thread need no ability.
+allow rt_ctrl_t qnx_bpfd_t:channel connect;
+
+# untrusted_client_t: any other application
+
+# It can reach the daemon and nothing else. An open of /dev/priv/sensor0 fails in
+# the kernel, because there is no untrusted_client_t sensor_drv_t:channel rule.
+#
+# IMPORTANT: "connect" is a permission on the server type, not on one path. The
+# same process serves /dev/qnx-bpf, so this rule alone does not protect it. The
+# daemon mounts /dev/qnx-bpf with mode 0600. Run untrusted clients with a user ID
+# other than the daemon's (see -u above), and never as root.
+allow untrusted_client_t qnx_bpfd_t:channel connect;

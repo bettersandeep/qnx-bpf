@@ -208,9 +208,23 @@ static const qnxbpf_event_t *oldest_event_plus(const qnxbpf_shm_state_t *state, 
 
 static void append_state_fields(text_t *text, const qnxbpf_shm_state_t *state)
 {
-    append_format(text, "\"version\":%" PRIu32 ",\"cycles_per_sec\":%" PRIu64
+#ifdef __QNX__
+#if defined(__aarch64__)
+    const char *target_os = "QNX OS 8.0";
+    const char *target_arch = "aarch64le";
+#else
+    const char *target_os = "QNX OS 8.0";
+    const char *target_arch = "x86_64";
+#endif
+#else
+    const char *target_os = "POSIX Host Simulation";
+    const char *target_arch = "host";
+#endif
+    append_format(text, "\"target\":{\"os\":\"%s\",\"arch\":\"%s\"},\"version\":%" PRIu32
+                        ",\"cycles_per_sec\":%" PRIu64
                         ",\"active_prog_count\":%" PRIu32 ",\"secpol_eperm_count\":%" PRIu32
                         ",\"map_values\":",
+                  target_os, target_arch,
                   state->version, state->cycles_per_sec, state->active_prog_count,
                   state->secpol_eperm_count);
     append_number_array(text, state->map_values, QNXBPF_MAP_ENTRIES);
@@ -715,7 +729,8 @@ static void handle_request(connection_t *connection)
     bool is_post = strcmp(request->method, "POST") == 0;
     if (strcmp(request->method, "OPTIONS") == 0) {
         send_headers(connection, "204 No Content", "text/plain", "");
-    } else if (is_get && strcmp(request->path, "/api/state") == 0) {
+    } else if (is_get && (strcmp(request->path, "/api/state") == 0 ||
+                          strcmp(request->path, "/api/status") == 0)) {
         handle_state(connection);
     } else if (is_get && strcmp(request->path, "/api/events") == 0) {
         handle_event_stream(connection);

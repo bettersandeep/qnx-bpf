@@ -23,8 +23,8 @@ BPF_PROGS_DIR = REPO_ROOT / "bpf_progs"
 ABI_INCLUDE_DIR = REPO_ROOT / "include"
 
 # Values from include/qnxbpf_abi.h. cli/test_cli.py checks that they match.
-MAX_INSNS = 4096
-MAX_PROG_BYTES = 32768
+MAX_INSNS = 1024
+MAX_PROG_BYTES = 8192
 MAX_NAME = 64
 MAX_PATH = 128
 EXEC_MODES = {"interpreter": 0, "jit": 1}

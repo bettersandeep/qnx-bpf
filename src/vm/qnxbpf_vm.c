@@ -237,7 +237,9 @@ static uint64_t call_helper(const qnxbpf_vm_t *vm, const run_state_t *run, int32
         if (!key_is_valid) {
             return 0;
         }
-        return __atomic_add_fetch(&shm->map_values[key], 1, __ATOMIC_RELAXED);
+        return __atomic_add_fetch(&shm->map_values[key],
+                                  run->regs[2] != 0 ? run->regs[2] : 1ULL,
+                                  __ATOMIC_RELAXED);
     case QNXBPF_HELPER_MAP_UPDATE:
         if (!key_is_valid) {
             return HELPER_FAILED;

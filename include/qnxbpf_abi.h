@@ -33,8 +33,8 @@
 #define QNXBPF_PUB_SENSOR_PATH    "/dev/sensor0"
 
 #define QNXBPF_MAX_PROGS          16U
-#define QNXBPF_MAX_PROG_BYTES     32768U
-#define QNXBPF_MAX_INSNS          4096U
+#define QNXBPF_MAX_PROG_BYTES     8192U  /* Fits QNX 14-bit devctl() max size (16383 B) */
+#define QNXBPF_MAX_INSNS          1024U
 #define QNXBPF_MAX_PAYLOAD        256U
 #define QNXBPF_MAX_NAME           64U
 #define QNXBPF_MAX_PATH           128U
@@ -185,5 +185,10 @@ typedef struct qnxbpf_shm_state {
 #define DCMD_QNXBPF_ATTACH     __DIOT(_DCMD_MISC,  3, qnxbpf_attach_req_t)
 #define DCMD_QNXBPF_CONFIG     __DIOT(_DCMD_MISC,  4, qnxbpf_config_req_t)
 #define DCMD_QNXBPF_PING       __DION(_DCMD_MISC,  5)
+
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+_Static_assert(sizeof(qnxbpf_load_req_t) < 16384U,
+               "qnxbpf_load_req_t must fit QNX 14-bit devctl size limit");
+#endif
 
 #endif /* QNXBPF_ABI_H */

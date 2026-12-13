@@ -152,7 +152,7 @@ static void test_verifier_enforces_size_limit(void)
     program[QNXBPF_MAX_INSNS] = exit_insn;
 
     CHECK(qnxbpf_vm_verify((const uint8_t *)program, QNXBPF_MAX_PROG_BYTES, NULL) == 0);
-    EXPECT_REJECTED(program, "the limit is 4096");
+    EXPECT_REJECTED(program, "the limit is 1024");
 
     qnxbpf_verify_report_t report;
     qnxbpf_vm_t *vm = qnxbpf_vm_create(QNXBPF_MODE_INTERPRETER, NULL);

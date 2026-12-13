@@ -198,14 +198,10 @@ static int run_attached_programs(const client_t *client, uint32_t op, uint32_t d
         ctx.payload_len = (uint32_t)*payload_len;
         memcpy(ctx.payload, payload, *payload_len);
 
-        uint64_t action = UINT64_MAX;
         uint64_t cpu_start = thread_cpu_ns();
-        uint64_t cycles_start = bpfd_cycles();
-        ctx.timestamp_cycles = cycles_start;
-        if (qnxbpf_vm_exec(program->vm, &ctx, &action) != 0) {
-            action = UINT64_MAX;
-        }
-        uint64_t cycles = bpfd_cycles() - cycles_start;
+        uint64_t cycles = 0;
+        ctx.timestamp_cycles = bpfd_cycles();
+        uint64_t action = qnxbpf_vm_exec(program->vm, &ctx, &cycles);
         uint64_t cpu_ns = thread_cpu_ns() - cpu_start;
 
         error = error_for_action(action, &ctx, capacity);
@@ -449,12 +445,14 @@ static int load_program(qnxbpf_load_req_t *request, uint32_t client_pid)
     }
 
     /* Verify without the lock, so that sensor traffic does not wait for it. */
-    qnxbpf_vm_t *vm = qnxbpf_vm_create(shared_state);
+    qnxbpf_vm_t *vm = qnxbpf_vm_create(request->exec_mode, shared_state);
     if (vm == NULL) {
         return ENOMEM;
     }
-    int load_error = qnxbpf_vm_load(vm, request->code, request->code_len, request->is_elf,
-                                    request->exec_mode, &request->report);
+    qnxbpf_vm_set_prog_id(vm, request->prog_id);
+    int load_error = request->is_elf
+        ? qnxbpf_vm_load_elf(vm, request->code, request->code_len, &request->report)
+        : qnxbpf_vm_load_raw(vm, request->code, request->code_len, &request->report);
     if (load_error != 0 || request->report.passed == 0) {
         qnxbpf_vm_destroy(vm);
         request->report.passed = 0;

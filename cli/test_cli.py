@@ -205,8 +205,12 @@ class VerifierTest(unittest.TestCase):
         self.assert_rejected(insn(0x18) + EXIT, qnxbpf.CHECK_EXIT, "not EXIT")
 
     def test_instruction_limit(self):
-        self.assert_accepted(MOV_R0_ZERO * 4095 + EXIT)
-        self.assert_rejected(MOV_R0_ZERO * 4096 + EXIT, qnxbpf.CHECK_SIZE, "4097 instructions")
+        self.assert_accepted(MOV_R0_ZERO * (qnxbpf.MAX_INSNS - 1) + EXIT)
+        self.assert_rejected(
+            MOV_R0_ZERO * qnxbpf.MAX_INSNS + EXIT,
+            qnxbpf.CHECK_SIZE,
+            f"{qnxbpf.MAX_INSNS + 1} instructions",
+        )
         self.assert_rejected(b"", qnxbpf.CHECK_SIZE, "multiple of 8")
         self.assert_rejected(PASS_PROGRAM[:-1], qnxbpf.CHECK_SIZE, "multiple of 8")
 
@@ -228,7 +232,7 @@ class VerifierTest(unittest.TestCase):
 
     def test_rejects_relocations_and_large_files(self):
         self.assert_rejected(PASS_PROGRAM, qnxbpf.CHECK_RELOCATIONS, "1 relocation", relocations=1)
-        _, report = qnxbpf.verify_object(build_elf(MOV_R0_ZERO * 4095 + EXIT))
+        _, report = qnxbpf.verify_object(build_elf(MOV_R0_ZERO * (qnxbpf.MAX_INSNS - 1) + EXIT))
         self.assertFalse(report.passed)
         self.assertIn("object file is", report.errors[0][1])
 

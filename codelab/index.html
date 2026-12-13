@@ -1,0 +1,1555 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Building Deterministic, Microkernel-Isolated eBPF on QNX OS 8.0</title>
+<meta name="description" content="A hands-on codelab. Build a verified eBPF filter, mediate a QNX 8.0 device, enforce it with secpol, and measure real-time isolation.">
+<link rel="icon" href="data:,">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f3f5f7; --card: #ffffff; --ink: #18212b; --muted: #566473; --line: #d9dfe5;
+  --accent: #00666f; --accent-ink: #ffffff; --tint: #e2f1f2;
+  --code-bg: #14202b; --code-ink: #e3ebf2; --code-muted: #9fb2c3;
+  --warn-bg: #fff3dc; --warn-line: #b86e00; --good: #17693a; --bad: #a8271f;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0e151b; --card: #17212a; --ink: #e5ebf0; --muted: #a0aebb; --line: #2c3945;
+    --accent: #5cc8d1; --accent-ink: #06272a; --tint: #16343a;
+    --code-bg: #0a1015; --warn-bg: #35290f; --warn-line: #e2a33c; --good: #69cc91; --bad: #ff948b;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.65 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+a { color: var(--accent); }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.skip { position: absolute; left: -999px; }
+.skip:focus { left: 8px; top: 8px; z-index: 10; background: var(--card); padding: 8px 12px; }
+header.top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 16px; min-height: 64px; padding: 10px 24px; background: var(--card); border-bottom: 1px solid var(--line); }
+header.top h1 { flex: 1; margin: 0; font-size: 18px; line-height: 1.3; font-weight: 600; }
+#time-left { color: var(--muted); font-size: 14px; white-space: nowrap; }
+.layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); max-width: 1280px; margin: 0 auto; }
+nav.steps { position: sticky; top: 64px; align-self: start; max-height: calc(100vh - 64px); overflow-y: auto; padding: 24px 12px; }
+nav.steps ol { list-style: none; margin: 0; padding: 0; }
+nav.steps a { display: grid; grid-template-columns: 28px 1fr; gap: 12px; padding: 10px 12px; border-radius: 8px; color: var(--ink); text-decoration: none; font-size: 14px; line-height: 1.4; }
+nav.steps a:hover { background: var(--tint); }
+nav.steps a[aria-current] { background: var(--tint); font-weight: 600; }
+nav.steps .num { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--muted); color: var(--muted); font-size: 13px; font-weight: 600; }
+nav.steps a[aria-current] .num, nav.steps a.done .num { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+nav.steps small { display: block; color: var(--muted); font-weight: 400; }
+main { min-width: 0; padding: 24px; }
+.step { margin-bottom: 24px; padding: 32px 40px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+.js .step { display: none; }
+.js .step.active { display: block; }
+.step > h2 { margin: 0 0 4px; font-size: 28px; line-height: 1.25; }
+.step > h2:focus { outline: none; }
+.step h3 { margin: 32px 0 8px; font-size: 19px; }
+.time { margin: 0 0 24px; color: var(--muted); font-size: 14px; }
+.step p, .step li { max-width: 74ch; }
+.step li { margin: 6px 0; }
+code { font: 0.88em/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+:not(pre) > code { padding: 1px 5px; background: var(--tint); border-radius: 4px; overflow-wrap: anywhere; }
+figure.code { margin: 16px 0; border-radius: 8px; overflow: hidden; background: var(--code-bg); color: var(--code-ink); }
+figure.code figcaption { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; padding: 4px 8px 4px 16px; font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; color: var(--code-muted); border-bottom: 1px solid #33424f; }
+figure.code pre { margin: 0; padding: 16px; overflow-x: auto; tab-size: 4; }
+figure.code button { padding: 4px 12px; font: 13px/1.5 system-ui, sans-serif; color: var(--code-ink); background: transparent; border: 1px solid #5d7081; border-radius: 6px; cursor: pointer; }
+figure.code button:hover { background: #263744; }
+.note, .warn { margin: 16px 0; padding: 12px 16px; border-left: 4px solid var(--accent); background: var(--tint); border-radius: 0 8px 8px 0; }
+.warn { border-color: var(--warn-line); background: var(--warn-bg); }
+.note p, .warn p { margin: 4px 0; }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 15px; }
+th, td { padding: 9px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+.diagram { width: 100%; min-width: 620px; height: auto; }
+.diagram rect { fill: var(--card); stroke: var(--muted); }
+.diagram rect.key { fill: var(--tint); stroke: var(--accent); stroke-width: 2; }
+.diagram text { fill: var(--ink); font: 14px system-ui, sans-serif; text-anchor: middle; }
+.diagram text.sub { fill: var(--muted); font-size: 12px; }
+.diagram line { stroke: var(--ink); stroke-width: 1.5; }
+.diagram line.denied { stroke: var(--bad); stroke-dasharray: 6 5; }
+.diagram text.denied { fill: var(--bad); }
+.btn { display: inline-block; padding: 10px 20px; font: 600 15px/1.4 system-ui, sans-serif; color: var(--accent); background: transparent; border: 1px solid var(--accent); border-radius: 8px; cursor: pointer; }
+.btn.primary, .btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.btn[disabled] { opacity: .4; cursor: default; }
+.switch { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+.js [data-arch] { display: none; }
+.js[data-target="x86_64"] [data-arch="x86_64"], .js[data-target="aarch64le"] [data-arch="aarch64le"] { display: block; }
+.quiz { margin: 32px 0 0; padding: 16px 20px; border: 1px solid var(--line); border-radius: 8px; }
+.quiz legend { padding: 0 8px; font-weight: 600; }
+.quiz label { display: block; padding: 6px 0; cursor: pointer; }
+.quiz output { display: block; min-height: 1.65em; margin-top: 6px; font-weight: 600; }
+.quiz output.good { color: var(--good); } .quiz output.bad { color: var(--bad); }
+.model { padding: 16px 20px; border: 1px solid var(--line); border-radius: 8px; }
+.model label { display: grid; grid-template-columns: 190px minmax(0, 1fr) 60px; align-items: center; gap: 12px; margin: 8px 0; }
+.model input { width: 100%; accent-color: var(--accent); }
+#timeline { display: flex; height: 40px; margin: 16px 0 8px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+#timeline i { display: block; height: 100%; background: var(--tint); }
+#timeline i.high { background: var(--warn-line); }
+.key-row { display: flex; flex-wrap: wrap; gap: 20px; font-size: 14px; }
+.key-row b { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border: 1px solid var(--line); }
+footer.pager { display: flex; justify-content: space-between; gap: 12px; padding-bottom: 40px; }
+html:not(.js) .needs-js { display: none; }
+@media (max-width: 860px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  header.top { position: static; flex-wrap: wrap; padding: 12px 16px; }
+  nav.steps { position: static; max-height: none; padding: 12px 12px 0; }
+  nav.steps ol { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; }
+  nav.steps a { display: block; padding: 4px; }
+  nav.steps .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  main { padding: 12px; }
+  .step { padding: 24px 18px; }
+  .step > h2 { font-size: 23px; }
+  .model label { grid-template-columns: minmax(0, 1fr) 60px; }
+  .model label span { grid-column: 1 / -1; }
+}
+@media print {
+  header.top, nav.steps, footer.pager, figure.code button { display: none; }
+  .layout { display: block; }
+  .js .step, .js [data-arch] { display: block; }
+  .step { border: 0; }
+  figure.code pre { white-space: pre-wrap; }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#content">Skip to the content</a>
+<header class="top">
+  <h1>Building Deterministic, Microkernel-Isolated eBPF on QNX OS 8.0</h1>
+  <span id="time-left" aria-live="polite"></span>
+</header>
+<div class="layout">
+<nav class="steps" aria-label="Codelab steps">
+<ol>
+  <li><a href="#step-1"><span class="num">1</span><span class="label">Overview and why a microkernel<small>8 min</small></span></a></li>
+  <li><a href="#step-2"><span class="num">2</span><span class="label">Set up QNX Everywhere<small>30 min</small></span></a></li>
+  <li><a href="#step-3"><span class="num">3</span><span class="label">Shared ABI and static verifier<small>25 min</small></span></a></li>
+  <li><a href="#step-4"><span class="num">4</span><span class="label">Your first eBPF filter<small>15 min</small></span></a></li>
+  <li><a href="#step-5"><span class="num">5</span><span class="label">Resource manager and mediation<small>35 min</small></span></a></li>
+  <li><a href="#step-6"><span class="num">6</span><span class="label">Zero bypass with secpol<small>25 min</small></span></a></li>
+  <li><a href="#step-7"><span class="num">7</span><span class="label">Real-time isolation<small>30 min</small></span></a></li>
+  <li><a href="#step-8"><span class="num">8</span><span class="label">Telemetry to QNX-BPF Studio<small>20 min</small></span></a></li>
+</ol>
+</nav>
+<main id="content">
+
+<!-- ==================== STEP 1 ==================== -->
+<section class="step" id="step-1" data-minutes="8">
+<h2 tabindex="-1">1. Overview and Why Microkernel eBPF Beats Ring-0 on Real-Time Systems</h2>
+<p class="time">Estimated time: 8 minutes</p>
+
+<p>eBPF lets you load small programs that inspect and change system events at run time. On Linux, these programs run in the kernel, at ring 0. In this codelab, you run them in a normal QNX process.</p>
+
+<h3>What you build</h3>
+<div class="scroll">
+<svg class="diagram" viewBox="0 0 780 290" role="img" aria-labelledby="d-title d-desc">
+<title id="d-title">qnx-bpf data path</title>
+<desc id="d-desc">A client opens /dev/sensor0, which qnx-bpfd serves. The daemon runs the filter and reads the private path /dev/priv/sensor0 from the sensor driver. Secpol denies a direct client connection to the driver.</desc>
+<defs><marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z" fill="context-stroke"/></marker></defs>
+<rect x="10" y="30" width="160" height="80" rx="8"/><text x="90" y="65">Client process</text><text class="sub" x="90" y="87">sensor_client_t</text>
+<rect class="key" x="300" y="20" width="180" height="100" rx="8"/><text x="390" y="52">qnx-bpfd</text><text class="sub" x="390" y="74">verifier + eBPF VM</text><text class="sub" x="390" y="94">qnx-bpfd_t</text>
+<rect x="610" y="30" width="160" height="80" rx="8"/><text x="690" y="65">Sensor driver</text><text class="sub" x="690" y="87">sensor_drv_t</text>
+<line x1="170" y1="70" x2="298" y2="70" marker-end="url(#arrow)" marker-start="url(#arrow)"/><text class="sub" x="235" y="58">/dev/sensor0</text>
+<line x1="480" y1="70" x2="608" y2="70" marker-end="url(#arrow)" marker-start="url(#arrow)"/><text class="sub" x="545" y="58">/dev/priv/sensor0</text>
+<line class="denied" x1="90" y1="110" x2="90" y2="160"/><line class="denied" x1="90" y1="160" x2="690" y2="160"/><line class="denied" x1="690" y1="160" x2="690" y2="112" marker-end="url(#arrow)"/><text class="sub denied" x="390" y="152">direct connection: denied by secpol</text>
+<rect x="10" y="215" width="760" height="60" rx="8"/><text x="390" y="241">QNX OS 8.0 microkernel (procnto)</text><text class="sub" x="390" y="261">message passing, scheduling, memory protection, security policy</text>
+</svg>
+</div>
+
+<h3>Compare the failure domains</h3>
+<div class="scroll"><table>
+<thead><tr><th>Question</th><th>eBPF in the Linux kernel</th><th>qnx-bpf on QNX OS 8.0</th></tr></thead>
+<tbody>
+<tr><td>Where does a program run?</td><td>In the kernel address space</td><td>In the <code>qnx-bpfd</code> user process</td></tr>
+<tr><td>What can a verifier or JIT bug reach?</td><td>Kernel memory</td><td>The memory and the abilities of one process</td></tr>
+<tr><td>What stops after a crash?</td><td>Possibly the full system</td><td>The mediated path, until the daemon restarts</td></tr>
+<tr><td>How do you limit CPU time?</td><td>Program size and complexity limits</td><td>The same type of limits, plus thread priority, core mask, and budget</td></tr>
+<tr><td>What does each call cost?</td><td>A function call in the kernel</td><td>At least one more message pass and context switch</td></tr>
+</tbody></table></div>
+<p>The last row is the trade-off. You pay for isolation with message-passing latency. A real-time system can accept a cost that is bounded and measured. It cannot accept a kernel fault.</p>
+
+<div class="warn"><p><strong>This design does not remove all risk.</strong></p><p>A defect in <code>qnx-bpfd</code> can still return bad data or stop the mediated path. Use a watchdog and a safe state in a real product.</p></div>
+
+<h3>What you learn</h3>
+<ul>
+<li>Verify eBPF bytecode before you run it.</li>
+<li>Put a resource manager between a client and a device.</li>
+<li>Use secpol to close the path around the filter.</li>
+<li>Use <code>SCHED_SPORADIC</code> and <code>RUNMASK</code> to contain a busy thread.</li>
+<li>Read telemetry without a lock.</li>
+</ul>
+
+<fieldset class="quiz needs-js" data-answer="b" data-why="The daemon is a user process. The microkernel and the other processes have separate address spaces.">
+<legend>Check: the eBPF interpreter writes to a bad address. What is the direct result?</legend>
+<label><input type="radio" name="q1" value="a"> The QNX kernel stops.</label>
+<label><input type="radio" name="q1" value="b"> Only <code>qnx-bpfd</code> gets a fault signal.</label>
+<label><input type="radio" name="q1" value="c"> The sensor driver memory changes.</label>
+<output></output>
+</fieldset>
+</section>
+
+<!-- ==================== STEP 2 ==================== -->
+<section class="step" id="step-2" data-minutes="30">
+<h2 tabindex="-1">2. Setting Up QNX Everywhere (SDP 8.0 + QEMU x86_64 / Raspberry Pi 5)</h2>
+<p class="time">Estimated time: 30 minutes, plus download time</p>
+
+<h3>Get these items</h3>
+<ul>
+<li>A development host that QNX SDP 8.0 supports, such as 64-bit Linux.</li>
+<li>A myQNX account and a QNX Everywhere non-commercial license from <a href="https://www.qnx.com/getqnx">qnx.com/getqnx</a>.</li>
+<li>QNX SDP 8.0, installed with QNX Software Center.</li>
+<li>CMake 3.16 or later, and LLVM clang with the <code>bpf</code> target.</li>
+<li>One target: QEMU on the host, or a Raspberry Pi 5 with a microSD card.</li>
+</ul>
+
+<h3>Prepare the host shell</h3>
+<p>The default install directory is <code>~/qnx800</code>. Source the environment script in each new shell. Then make sure that both compiler targets are present.</p>
+<figure class="code"><figcaption>Host shell</figcaption><pre><code>source ~/qnx800/qnxsdp-env.sh
+echo "$QNX_HOST"
+echo "$QNX_TARGET"
+qcc -V 2&gt;&amp;1 | grep -E 'gcc_nto(x86_64|aarch64le)'
+clang --print-targets | grep bpf
+command -v secpolcompile</code></pre></figure>
+<p>Each command must give output. If clang shows no <code>bpf</code> target, install LLVM clang from your package manager. Apple clang does not include this target.</p>
+
+<h3>Get the repository</h3>
+<figure class="code"><figcaption>Host shell</figcaption><pre><code>git clone &lt;repository-url&gt; qnx-bpf
+cd qnx-bpf
+mkdir -p tutorial</code></pre></figure>
+<p>You create each file of this codelab in <code>tutorial/</code>. Run all host commands from the repository root.</p>
+
+<h3>Select your target</h3>
+<div class="switch needs-js" role="group" aria-label="Target">
+<button class="btn" type="button" data-set-target="x86_64">QEMU x86_64</button>
+<button class="btn" type="button" data-set-target="aarch64le">Raspberry Pi 5 aarch64le</button>
+</div>
+
+<div data-arch="x86_64">
+<h3>QEMU x86_64</h3>
+<p>Make a virtual machine in a separate directory. Give it at least two CPUs, because Step 7 uses two cores.</p>
+<figure class="code"><figcaption>Host shell</figcaption><pre><code>mkdir -p ~/qnx-vm
+cd ~/qnx-vm
+mkqnximage --help
+mkqnximage --type=qemu --arch=x86_64 --cpu=2 --run
+mkqnximage --getip</code></pre></figure>
+<p>Options can change between SDP updates. If an option fails, use the name that <code>--help</code> shows.</p>
+<p>Go back to the repository root. Set the variables that the next steps use.</p>
+<figure class="code"><figcaption>Host shell</figcaption><pre><code>export QCC_VARIANT=gcc_ntox86_64
+export OUT=build-tutorial-x86_64
+export TARGET=root@&lt;vm-ip-address&gt;
+mkdir -p "$OUT"
+ssh "$TARGET" uname -a</code></pre></figure>
+</div>
+
+<div data-arch="aarch64le">
+<h3>Raspberry Pi 5 aarch64le</h3>
+<ol>
+<li>Download the QNX 8.0 quick start image for Raspberry Pi from your myQNX account.</li>
+<li>Write the image to the microSD card with Raspberry Pi Imager.</li>
+<li>Set the network configuration on the boot partition. Follow the instructions of the image.</li>
+<li>Start the board and find its IP address.</li>
+</ol>
+<p>Set the variables that the next steps use.</p>
+<figure class="code"><figcaption>Host shell</figcaption><pre><code>export QCC_VARIANT=gcc_ntoaarch64le
+export OUT=build-tutorial-aarch64le
+export TARGET=root@&lt;pi-ip-address&gt;
+mkdir -p "$OUT"
+ssh "$TARGET" uname -a</code></pre></figure>
+</div>
+<p>If the image does not permit a root login, log in as its default user and use <code>su</code>. Steps 5, 6 and 7 need privileges on the target.</p>
+
+<h3>Configure the repository build</h3>
+<p>The repository has one CMake toolchain file for each target.</p>
+<div data-arch="x86_64"><figure class="code"><figcaption>Host shell</figcaption><pre><code>cmake -S . -B build-x86_64 -DCMAKE_TOOLCHAIN_FILE=toolchain/qnx-x86_64.cmake
+cmake --build build-x86_64</code></pre></figure></div>
+<div data-arch="aarch64le"><figure class="code"><figcaption>Host shell</figcaption><pre><code>cmake -S . -B build-aarch64le -DCMAKE_TOOLCHAIN_FILE=toolchain/qnx-aarch64le.cmake
+cmake --build build-aarch64le</code></pre></figure></div>
+
+<div class="note"><p><strong>Checkpoint.</strong> <code>uname -a</code> must show QNX and release 8.0.0.</p></div>
+</section>
+
+<!-- ==================== STEP 3 ==================== -->
+<section class="step" id="step-3" data-minutes="25">
+<h2 tabindex="-1">3. Designing the Shared ABI and Bounded Static Verifier</h2>
+<p class="time">Estimated time: 25 minutes</p>
+
+<h3>Read the contract</h3>
+<p>The daemon, the filters, the CLI and the Studio share one header: <code>include/qnxbpf_abi.h</code>. Each filter gets a pointer to this context in register R1.</p>
+<figure class="code"><figcaption>include/qnxbpf_abi.h (extract, do not copy)</figcaption><pre data-no-copy><code>typedef struct qnxbpf_ctx {
+    uint32_t magic;
+    uint32_t version;
+    uint32_t op;
+    uint32_t client_pid;
+    uint32_t client_tid;
+    uint32_t dcmd;
+    uint64_t timestamp_cycles;
+    uint32_t payload_len;
+    int32_t  inject_errno;
+    uint8_t  payload[QNXBPF_MAX_PAYLOAD];
+} qnxbpf_ctx_t;</code></pre></figure>
+<p>All fields have a fixed size. The payload is in the structure, so a filter follows no client pointer.</p>
+<p>A filter returns one action: <code>PASS</code>, <code>DROP</code>, <code>MODIFY</code> or <code>INJECT_ERR</code>.</p>
+
+<h3>Select rules that are easy to prove</h3>
+<ol>
+<li>The program has 1 to 4096 instructions.</li>
+<li>The verifier knows each opcode.</li>
+<li>Each register number is 0 to 10. No instruction writes R10, the frame pointer.</li>
+<li>Each jump goes forward and stays in the program.</li>
+<li>Each call goes to a helper on the allowlist.</li>
+<li>The last instruction is <code>exit</code>.</li>
+</ol>
+<p>Rule 4 gives the time bound. Without a backward jump, each instruction runs one time at most. Thus a program with N instructions runs N steps or fewer. All helpers must also be O(1).</p>
+
+<h3>Write the verifier</h3>
+<figure class="code"><figcaption>tutorial/verify.c</figcaption><pre><code>#include &lt;stdbool.h&gt;
+#include &lt;stdio.h&gt;
+#include &lt;string.h&gt;
+#include "qnxbpf_abi.h"
+
+/* One eBPF instruction, as stored in the ELF file. */
+typedef struct bpf_instruction {
+    uint8_t opcode;
+    uint8_t registers;   /* low 4 bits: destination, high 4 bits: source */
+    int16_t offset;
+    int32_t immediate;
+} bpf_instruction_t;
+
+enum {
+    CLASS_LD = 0, CLASS_LDX = 1, CLASS_ST = 2, CLASS_STX = 3,
+    CLASS_ALU = 4, CLASS_JMP = 5, CLASS_JMP32 = 6, CLASS_ALU64 = 7,
+    OPCODE_LOAD_IMM64 = 0x18, OPCODE_JUMP_ALWAYS = 0x05,
+    OPCODE_CALL = 0x85, OPCODE_EXIT = 0x95,
+    MODE_MASK = 0xe0, MODE_MEMORY = 0x60,
+    SOURCE_IS_REGISTER = 0x08, FRAME_POINTER = 10
+};
+
+static int reject_program(qnxbpf_verify_report_t *report, uint32_t index, const char *reason)
+{
+    report-&gt;passed = 0;
+    snprintf(report-&gt;error_msg, sizeof(report-&gt;error_msg), "insn %u: %s", (unsigned)index, reason);
+    return -1;
+}
+
+static const char *find_alu_error(const bpf_instruction_t *insn, int insn_class)
+{
+    int operation = insn-&gt;opcode &amp; 0xf0;
+    bool uses_immediate = (insn-&gt;opcode &amp; SOURCE_IS_REGISTER) == 0;
+    int register_bits = (insn_class == CLASS_ALU64) ? 64 : 32;
+
+    if (operation &gt; 0xd0) {
+        return "unknown ALU operation";
+    }
+    if (insn-&gt;offset != 0) {
+        return "unsupported ALU offset";
+    }
+    if ((operation == 0x30 || operation == 0x90) &amp;&amp; uses_immediate &amp;&amp; insn-&gt;immediate == 0) {
+        return "division by zero";
+    }
+    if ((operation == 0x60 || operation == 0x70 || operation == 0xc0) &amp;&amp; uses_immediate) {
+        if (insn-&gt;immediate &lt; 0 || insn-&gt;immediate &gt;= register_bits) {
+            return "shift out of range";
+        }
+    }
+    return NULL;
+}
+
+static const char *find_jump_error(const bpf_instruction_t *insns, uint32_t count,
+                                   uint32_t index, const bool *is_second_slot)
+{
+    const bpf_instruction_t *insn = &amp;insns[index];
+    int operation = insn-&gt;opcode &amp; 0xf0;
+    bool is_jump_always = insn-&gt;opcode == OPCODE_JUMP_ALWAYS;
+    bool is_conditional = operation &gt;= 0x10 &amp;&amp; operation &lt;= 0xd0
+                          &amp;&amp; operation != 0x80 &amp;&amp; operation != 0x90;
+
+    if (!is_jump_always &amp;&amp; !is_conditional) {
+        return "unknown jump opcode";
+    }
+    if (insn-&gt;offset &lt; 0) {
+        return "backward jump";
+    }
+    uint32_t target = index + 1U + (uint32_t)insn-&gt;offset;
+    if (target &gt;= count) {
+        return "jump out of program";
+    }
+    if (is_second_slot[target]) {
+        return "jump into a 64-bit load";
+    }
+    return NULL;
+}
+
+int verify_program(const bpf_instruction_t *insns, uint32_t count, qnxbpf_verify_report_t *report)
+{
+    bool is_second_slot[QNXBPF_MAX_INSNS] = { false };
+
+    memset(report, 0, sizeof(*report));
+    report-&gt;insn_count = count;
+    report-&gt;max_insn_limit = QNXBPF_MAX_INSNS;
+
+    if (count == 0 || count &gt; QNXBPF_MAX_INSNS) {
+        return reject_program(report, 0, "bad instruction count");
+    }
+
+    /* Pass 1: a 64-bit load uses two slots. Find the second slots. */
+    for (uint32_t i = 0; i &lt; count; i++) {
+        if (insns[i].opcode != OPCODE_LOAD_IMM64) {
+            continue;
+        }
+        if (i + 1U &gt;= count || insns[i + 1U].opcode != 0) {
+            return reject_program(report, i, "incomplete 64-bit load");
+        }
+        is_second_slot[i + 1U] = true;
+        i++;
+    }
+
+    /* Pass 2: examine each instruction. */
+    for (uint32_t i = 0; i &lt; count; i++) {
+        if (is_second_slot[i]) {
+            continue;
+        }
+        const bpf_instruction_t *insn = &amp;insns[i];
+        int insn_class = insn-&gt;opcode &amp; 0x07;
+        int destination = insn-&gt;registers &amp; 0x0f;
+        int source = insn-&gt;registers &gt;&gt; 4;
+        bool writes_register = insn_class == CLASS_LD || insn_class == CLASS_LDX
+                               || insn_class == CLASS_ALU || insn_class == CLASS_ALU64;
+        const char *error = NULL;
+
+        if (destination &gt; FRAME_POINTER || source &gt; FRAME_POINTER) {
+            return reject_program(report, i, "bad register");
+        }
+        if (writes_register &amp;&amp; destination == FRAME_POINTER) {
+            return reject_program(report, i, "write to frame pointer");
+        }
+
+        switch (insn_class) {
+        case CLASS_LD:
+            if (insn-&gt;opcode != OPCODE_LOAD_IMM64 || source != 0) {
+                error = "unsupported load";
+            }
+            break;
+        case CLASS_LDX:
+        case CLASS_ST:
+        case CLASS_STX:
+            if ((insn-&gt;opcode &amp; MODE_MASK) != MODE_MEMORY) {
+                error = "unsupported memory mode";
+            }
+            break;
+        case CLASS_ALU:
+        case CLASS_ALU64:
+            error = find_alu_error(insn, insn_class);
+            break;
+        case CLASS_JMP:
+        case CLASS_JMP32:
+            if (insn-&gt;opcode == OPCODE_EXIT) {
+                break;
+            }
+            if (insn-&gt;opcode == OPCODE_CALL) {
+                if (source != 0 || insn-&gt;immediate &lt; (int32_t)QNXBPF_HELPER_CLOCK_CYCLES
+                    || insn-&gt;immediate &gt; (int32_t)QNXBPF_HELPER_GET_PID) {
+                    error = "helper not allowed";
+                } else {
+                    report-&gt;helper_mask |= 1U &lt;&lt; insn-&gt;immediate;
+                }
+                break;
+            }
+            if (insn-&gt;offset &lt; 0) {
+                report-&gt;uses_backward_jump = 1;
+            }
+            error = find_jump_error(insns, count, i, is_second_slot);
+            break;
+        }
+        if (error != NULL) {
+            return reject_program(report, i, error);
+        }
+    }
+
+    if (is_second_slot[count - 1U] || insns[count - 1U].opcode != OPCODE_EXIT) {
+        return reject_program(report, count - 1U, "last instruction is not exit");
+    }
+    report-&gt;passed = 1;
+    return 0;
+}
+
+static int check_result(const char *name, const bpf_instruction_t *insns, uint32_t count, uint32_t expected)
+{
+    qnxbpf_verify_report_t report;
+    verify_program(insns, count, &amp;report);
+    printf("%-14s passed=%u %s\n", name, (unsigned)report.passed, report.error_msg);
+    return report.passed == expected ? 0 : 1;
+}
+
+int main(void)
+{
+    const bpf_instruction_t return_zero[] = { { 0xb7, 0, 0, 0 }, { 0x95, 0, 0, 0 } };
+    const bpf_instruction_t endless_loop[] = { { 0x05, 0, -1, 0 }, { 0x95, 0, 0, 0 } };
+    const bpf_instruction_t bad_helper[] = { { 0x85, 0, 0, 99 }, { 0x95, 0, 0, 0 } };
+    const bpf_instruction_t long_jump[] = { { 0x05, 0, 9, 0 }, { 0x95, 0, 0, 0 } };
+    const bpf_instruction_t no_exit[] = { { 0xb7, 0, 0, 0 } };
+    int failures = 0;
+
+    failures += check_result("return_zero", return_zero, 2, 1);
+    failures += check_result("endless_loop", endless_loop, 2, 0);
+    failures += check_result("bad_helper", bad_helper, 2, 0);
+    failures += check_result("long_jump", long_jump, 2, 0);
+    failures += check_result("no_exit", no_exit, 1, 0);
+    return failures == 0 ? 0 : 1;
+}</code></pre></figure>
+
+<h3>Run it on the host</h3>
+<p>The verifier has no QNX dependency. You can test it in seconds.</p>
+<figure class="code"><figcaption>Host shell</figcaption><pre><code>mkdir -p build-host
+cc -std=c11 -Wall -Wextra -Iinclude tutorial/verify.c -o build-host/verify
+./build-host/verify
+echo "exit code: $?"</code></pre></figure>
+<p>Only <code>return_zero</code> must pass. The exit code must be 0.</p>
+
+<div class="warn"><p><strong>This verifier proves termination. It does not prove memory safety.</strong></p><p>It does not track the value range of each pointer. The interpreter must therefore check the bounds of each load and store at run time. Do not disable those checks.</p></div>
+
+<fieldset class="quiz needs-js" data-answer="a" data-why="Forward-only control flow runs each instruction one time at most.">
+<legend>Check: why does this verifier reject each backward jump?</legend>
+<label><input type="radio" name="q3" value="a"> It makes the instruction count a hard limit on steps.</label>
+<label><input type="radio" name="q3" value="b"> eBPF has no opcode for a backward jump.</label>
+<label><input type="radio" name="q3" value="c"> QNX does not support loops in user space.</label>
+<output></output>
+</fieldset>
+</section>
+
+<!-- ==================== STEP 4 ==================== -->
+<section class="step" id="step-4" data-minutes="15">
+<h2 tabindex="-1">4. Writing and Cross-Compiling Your First clang -target bpf Filter</h2>
+<p class="time">Estimated time: 15 minutes</p>
+
+<p>The sensor gives one signed 32-bit value: the temperature in thousandths of a degree Celsius. The filter does two tasks:</p>
+<ul>
+<li>It clamps a value above 125 degrees, and returns <code>MODIFY</code>.</li>
+<li>It reports an I/O error for a value below -40 degrees, and returns <code>INJECT_ERR</code>.</li>
+</ul>
+
+<h3>Write the filter</h3>
+<figure class="code"><figcaption>tutorial/sensor_guard.bpf.c</figcaption><pre><code>#include "qnxbpf_abi.h"
+
+#define MAX_MILLIDEGREES 125000
+#define MIN_MILLIDEGREES (-40000)
+#define ERRNO_EIO 5
+#define CLAMP_COUNTER_KEY 0
+
+/* A call through this constant becomes the instruction "call 2". */
+static uint64_t (*const increment_map_counter)(uint64_t key) =
+    (void *)(uintptr_t)QNXBPF_HELPER_MAP_INC;
+
+__attribute__((section("qnxbpf/read"), used))
+uint64_t sensor_guard(qnxbpf_ctx_t *ctx)
+{
+    if (ctx-&gt;op != QNXBPF_OP_READ || ctx-&gt;payload_len &lt; sizeof(int32_t)) {
+        return QNXBPF_ACTION_PASS;
+    }
+
+    int32_t *millidegrees = (int32_t *)ctx-&gt;payload;
+
+    if (*millidegrees &gt; MAX_MILLIDEGREES) {
+        *millidegrees = MAX_MILLIDEGREES;
+        increment_map_counter(CLAMP_COUNTER_KEY);
+        return QNXBPF_ACTION_MODIFY;
+    }
+    if (*millidegrees &lt; MIN_MILLIDEGREES) {
+        ctx-&gt;inject_errno = ERRNO_EIO;
+        return QNXBPF_ACTION_INJECT_ERR;
+    }
+    return QNXBPF_ACTION_PASS;
+}</code></pre></figure>
+
+<h3>Compile the filter</h3>
+<p>One object file works on both targets. eBPF bytecode does not depend on the CPU, and both targets are little-endian.</p>
+<figure class="code"><figcaption>Host shell</figcaption><pre><code>clang -target bpf -mcpu=v2 -O2 -ffreestanding -Wall -Iinclude \
+  -c tutorial/sensor_guard.bpf.c -o "$OUT/sensor_guard.bpf.o"
+llvm-objdump -d "$OUT/sensor_guard.bpf.o"</code></pre></figure>
+<div class="scroll"><table>
+<thead><tr><th>Flag</th><th>Purpose</th></tr></thead>
+<tbody>
+<tr><td><code>-target bpf</code></td><td>Emits eBPF bytecode, not host code.</td></tr>
+<tr><td><code>-mcpu=v2</code></td><td>Uses a small, stable instruction set.</td></tr>
+<tr><td><code>-O2</code></td><td>Makes the helper pointer a direct <code>call 2</code>.</td></tr>
+<tr><td><code>-ffreestanding</code></td><td>Keeps the host C library headers out of the build.</td></tr>
+</tbody></table></div>
+
+<h3>Examine the output</h3>
+<ul>
+<li>Find <code>call 2</code>. The disassembler can show it as <code>call 0x2</code>. This is <code>QNXBPF_HELPER_MAP_INC</code>.</li>
+<li>Make sure that each <code>goto</code> offset is positive.</li>
+<li>Make sure that the last instruction is <code>exit</code>.</li>
+</ul>
+
+<div class="note"><p><strong>Try a failure.</strong> Add <code>while (1) {}</code> at the start of the function and compile again. Find the negative <code>goto</code> offset. Your verifier rejects this program. Then remove the loop.</p></div>
+</section>
+
+<!-- ==================== STEP 5 ==================== -->
+<section class="step" id="step-5" data-minutes="35">
+<h2 tabindex="-1">5. Building the /dev/qnx-bpf Resource Manager and Private-Path Mediation</h2>
+<p class="time">Estimated time: 35 minutes</p>
+
+<p>A QNX resource manager is a user process that owns a path. When a client calls <code>open()</code> or <code>read()</code>, the C library sends a message to that process. This is the interception point. You add no kernel hook.</p>
+<div class="scroll"><table>
+<thead><tr><th>Path</th><th>Owner</th><th>Use</th></tr></thead>
+<tbody>
+<tr><td><code>/dev/priv/sensor0</code></td><td>Sensor driver</td><td>Raw data, for the daemon only</td></tr>
+<tr><td><code>/dev/sensor0</code></td><td>Daemon</td><td>Filtered data, for clients</td></tr>
+<tr><td><code>/dev/qnx-bpf</code></td><td>Daemon</td><td>Control commands</td></tr>
+</tbody></table></div>
+
+<h3>Write the sensor driver</h3>
+<p>This driver simulates a sensor. Each tenth sample is 200 degrees, which is too high.</p>
+<figure class="code"><figcaption>tutorial/sensor.c</figcaption><pre><code>#include &lt;errno.h&gt;
+#include &lt;stdio.h&gt;
+#include &lt;stdlib.h&gt;
+#include &lt;sys/iofunc.h&gt;
+#include &lt;sys/dispatch.h&gt;
+#include &lt;sys/neutrino.h&gt;
+#include "qnxbpf_abi.h"
+
+static uint32_t sample_count;
+
+static int reply_with_next_sample(resmgr_context_t *ctp, io_read_t *msg, iofunc_ocb_t *ocb)
+{
+    int status = iofunc_read_verify(ctp, msg, ocb, NULL);
+    if (status != EOK) {
+        return status;
+    }
+    if ((msg-&gt;i.xtype &amp; _IO_XTYPE_MASK) != _IO_XTYPE_NONE) {
+        return ENOSYS;
+    }
+    if (_IO_READ_GET_NBYTES(msg) &lt; sizeof(int32_t)) {
+        return EINVAL;
+    }
+
+    sample_count++;
+    int32_t millidegrees = 25000 + (int32_t)(sample_count % 10U) * 100;
+    if (sample_count % 10U == 0) {
+        millidegrees = 200000;
+    }
+    MsgReply(ctp-&gt;rcvid, sizeof(millidegrees), &amp;millidegrees, sizeof(millidegrees));
+    return _RESMGR_NOREPLY;
+}
+
+int main(void)
+{
+    resmgr_connect_funcs_t connect_functions;
+    resmgr_io_funcs_t io_functions;
+    iofunc_attr_t attributes;
+
+    dispatch_t *dispatch = dispatch_create_channel(-1, DISPATCH_FLAG_NOLOCK);
+    if (dispatch == NULL) {
+        perror("dispatch_create_channel");
+        return EXIT_FAILURE;
+    }
+    iofunc_func_init(_RESMGR_CONNECT_NFUNCS, &amp;connect_functions, _RESMGR_IO_NFUNCS, &amp;io_functions);
+    io_functions.read = reply_with_next_sample;
+    iofunc_attr_init(&amp;attributes, S_IFCHR | 0444, NULL, NULL);
+
+    if (resmgr_attach(dispatch, NULL, QNXBPF_PRIV_SENSOR_PATH, _FTYPE_ANY, 0,
+                      &amp;connect_functions, &amp;io_functions, &amp;attributes) == -1) {
+        perror("resmgr_attach " QNXBPF_PRIV_SENSOR_PATH);
+        return EXIT_FAILURE;
+    }
+
+    dispatch_context_t *context = dispatch_context_alloc(dispatch);
+    if (context == NULL) {
+        perror("dispatch_context_alloc");
+        return EXIT_FAILURE;
+    }
+    for (;;) {
+        context = dispatch_block(context);
+        if (context == NULL) {
+            perror("dispatch_block");
+            return EXIT_FAILURE;
+        }
+        dispatch_handler(context);
+    }
+}</code></pre></figure>
+<p>The mode is 0444 on purpose. File permissions do not protect this path now. You close it with secpol in Step 6.</p>
+
+<h3>Write the mediator</h3>
+<p>First, use a C version of the filter. This lets you test the mediation without a VM. The daemon follows these rules:</p>
+<ul>
+<li>It copies the data into <code>qnxbpf_ctx_t</code> before the filter runs.</li>
+<li>It checks <code>payload_len</code> again after the filter runs.</li>
+<li>It fails closed. An unknown action gives the client <code>EIO</code>.</li>
+</ul>
+<figure class="code"><figcaption>tutorial/mediator.c</figcaption><pre><code>#include &lt;errno.h&gt;
+#include &lt;fcntl.h&gt;
+#include &lt;stdio.h&gt;
+#include &lt;stdlib.h&gt;
+#include &lt;string.h&gt;
+#include &lt;unistd.h&gt;
+#include &lt;sys/iofunc.h&gt;
+#include &lt;sys/dispatch.h&gt;
+#include &lt;sys/neutrino.h&gt;
+#include "qnxbpf_abi.h"
+
+static int private_sensor_fd = -1;
+
+/* Replace this function with the eBPF VM after the mediation works. */
+static uint64_t run_sensor_filter(qnxbpf_ctx_t *ctx)
+{
+    int32_t millidegrees;
+
+    if (ctx-&gt;payload_len &lt; sizeof(millidegrees)) {
+        return QNXBPF_ACTION_PASS;
+    }
+    memcpy(&amp;millidegrees, ctx-&gt;payload, sizeof(millidegrees));
+    if (millidegrees &gt; 125000) {
+        millidegrees = 125000;
+        memcpy(ctx-&gt;payload, &amp;millidegrees, sizeof(millidegrees));
+        return QNXBPF_ACTION_MODIFY;
+    }
+    return QNXBPF_ACTION_PASS;
+}
+
+static int mediate_sensor_read(resmgr_context_t *ctp, io_read_t *msg, iofunc_ocb_t *ocb)
+{
+    int status = iofunc_read_verify(ctp, msg, ocb, NULL);
+    if (status != EOK) {
+        return status;
+    }
+    if ((msg-&gt;i.xtype &amp; _IO_XTYPE_MASK) != _IO_XTYPE_NONE) {
+        return ENOSYS;
+    }
+
+    size_t wanted = _IO_READ_GET_NBYTES(msg);
+    if (wanted &gt; QNXBPF_MAX_PAYLOAD) {
+        wanted = QNXBPF_MAX_PAYLOAD;
+    }
+
+    qnxbpf_ctx_t filter_context;
+    memset(&amp;filter_context, 0, sizeof(filter_context));
+    ssize_t received = read(private_sensor_fd, filter_context.payload, wanted);
+    if (received == -1) {
+        return errno;
+    }
+    filter_context.magic = QNXBPF_MAGIC;
+    filter_context.version = QNXBPF_ABI_VERSION;
+    filter_context.op = QNXBPF_OP_READ;
+    filter_context.client_pid = (uint32_t)ctp-&gt;info.pid;
+    filter_context.client_tid = (uint32_t)ctp-&gt;info.tid;
+    filter_context.timestamp_cycles = ClockCycles();
+    filter_context.payload_len = (uint32_t)received;
+
+    uint64_t action = run_sensor_filter(&amp;filter_context);
+
+    switch (action) {
+    case QNXBPF_ACTION_PASS:
+    case QNXBPF_ACTION_MODIFY:
+        break;
+    case QNXBPF_ACTION_DROP:
+        return EAGAIN;
+    case QNXBPF_ACTION_INJECT_ERR:
+        return filter_context.inject_errno &gt; 0 ? filter_context.inject_errno : EIO;
+    default:
+        return EIO;
+    }
+
+    /* The filter can write to the context. Do not trust the new length. */
+    if (filter_context.payload_len &gt; (uint32_t)received) {
+        return EIO;
+    }
+    MsgReply(ctp-&gt;rcvid, filter_context.payload_len, filter_context.payload, filter_context.payload_len);
+    return _RESMGR_NOREPLY;
+}
+
+static int handle_control_devctl(resmgr_context_t *ctp, io_devctl_t *msg, iofunc_ocb_t *ocb)
+{
+    int status = iofunc_devctl_default(ctp, msg, ocb);
+    if (status != _RESMGR_DEFAULT) {
+        return status;
+    }
+    switch ((uint32_t)msg-&gt;i.dcmd) {
+    case (uint32_t)DCMD_QNXBPF_PING:
+        memset(&amp;msg-&gt;o, 0, sizeof(msg-&gt;o));
+        return _RESMGR_PTR(ctp, &amp;msg-&gt;o, sizeof(msg-&gt;o));
+    default:
+        return ENOSYS;
+    }
+}
+
+int main(void)
+{
+    resmgr_connect_funcs_t connect_functions;
+    resmgr_io_funcs_t sensor_functions;
+    resmgr_io_funcs_t control_functions;
+    iofunc_attr_t sensor_attributes;
+    iofunc_attr_t control_attributes;
+
+    private_sensor_fd = open(QNXBPF_PRIV_SENSOR_PATH, O_RDONLY);
+    if (private_sensor_fd == -1) {
+        perror("open " QNXBPF_PRIV_SENSOR_PATH);
+        return EXIT_FAILURE;
+    }
+    dispatch_t *dispatch = dispatch_create_channel(-1, DISPATCH_FLAG_NOLOCK);
+    if (dispatch == NULL) {
+        perror("dispatch_create_channel");
+        return EXIT_FAILURE;
+    }
+
+    iofunc_func_init(_RESMGR_CONNECT_NFUNCS, &amp;connect_functions, _RESMGR_IO_NFUNCS, &amp;sensor_functions);
+    sensor_functions.read = mediate_sensor_read;
+    iofunc_attr_init(&amp;sensor_attributes, S_IFCHR | 0444, NULL, NULL);
+
+    iofunc_func_init(_RESMGR_CONNECT_NFUNCS, &amp;connect_functions, _RESMGR_IO_NFUNCS, &amp;control_functions);
+    control_functions.devctl = handle_control_devctl;
+    iofunc_attr_init(&amp;control_attributes, S_IFCHR | 0600, NULL, NULL);
+
+    if (resmgr_attach(dispatch, NULL, QNXBPF_PUB_SENSOR_PATH, _FTYPE_ANY, 0,
+                      &amp;connect_functions, &amp;sensor_functions, &amp;sensor_attributes) == -1) {
+        perror("resmgr_attach " QNXBPF_PUB_SENSOR_PATH);
+        return EXIT_FAILURE;
+    }
+    if (resmgr_attach(dispatch, NULL, QNXBPF_DEV_PATH, _FTYPE_ANY, 0,
+                      &amp;connect_functions, &amp;control_functions, &amp;control_attributes) == -1) {
+        perror("resmgr_attach " QNXBPF_DEV_PATH);
+        return EXIT_FAILURE;
+    }
+
+    dispatch_context_t *context = dispatch_context_alloc(dispatch);
+    if (context == NULL) {
+        perror("dispatch_context_alloc");
+        return EXIT_FAILURE;
+    }
+    for (;;) {
+        context = dispatch_block(context);
+        if (context == NULL) {
+            perror("dispatch_block");
+            return EXIT_FAILURE;
+        }
+        dispatch_handler(context);
+    }
+}</code></pre></figure>
+
+<h3>Write a small client</h3>
+<figure class="code"><figcaption>tutorial/read_sensor.c</figcaption><pre><code>#include &lt;errno.h&gt;
+#include &lt;fcntl.h&gt;
+#include &lt;stdint.h&gt;
+#include &lt;stdio.h&gt;
+#include &lt;stdlib.h&gt;
+#include &lt;string.h&gt;
+#include &lt;unistd.h&gt;
+
+int main(int argc, char **argv)
+{
+    if (argc != 2) {
+        fprintf(stderr, "usage: %s &lt;path&gt;\n", argv[0]);
+        return EXIT_FAILURE;
+    }
+    int sensor_fd = open(argv[1], O_RDONLY);
+    if (sensor_fd == -1) {
+        fprintf(stderr, "open %s: errno %d (%s)\n", argv[1], errno, strerror(errno));
+        return EXIT_FAILURE;
+    }
+    for (int i = 0; i &lt; 10; i++) {
+        int32_t millidegrees;
+        ssize_t received = read(sensor_fd, &amp;millidegrees, sizeof(millidegrees));
+        if (received == -1) {
+            fprintf(stderr, "read: errno %d (%s)\n", errno, strerror(errno));
+            return EXIT_FAILURE;
+        }
+        if (received != (ssize_t)sizeof(millidegrees)) {
+            fprintf(stderr, "read: short reply\n");
+            return EXIT_FAILURE;
+        }
+        printf("%d\n", (int)millidegrees);
+    }
+    close(sensor_fd);
+    return EXIT_SUCCESS;
+}</code></pre></figure>
+
+<h3>Build and run</h3>
+<figure class="code"><figcaption>Host shell</figcaption><pre><code>for program in sensor mediator read_sensor; do
+  qcc -V"$QCC_VARIANT" -std=gnu11 -O2 -Wall -Wextra -Iinclude \
+    "tutorial/$program.c" -o "$OUT/$program"
+done
+scp "$OUT/sensor" "$OUT/mediator" "$OUT/read_sensor" "$TARGET:/tmp/"</code></pre></figure>
+<figure class="code"><figcaption>Target shell (root)</figcaption><pre><code>cd /tmp
+./sensor &amp;
+./mediator &amp;
+./read_sensor /dev/priv/sensor0
+./read_sensor /dev/sensor0</code></pre></figure>
+<p>Each run reads ten samples. The raw path shows one value of <code>200000</code>. The public path shows <code>125000</code> in its place.</p>
+<div class="warn"><p><strong>You can still bypass the filter.</strong> The client can open the private path. Step 6 corrects this.</p></div>
+
+<h3>Replace the C filter with the eBPF VM</h3>
+<p>The VM is based on uBPF. Create it one time at load, and keep the pointer. This is an integration sketch, not a complete file.</p>
+<figure class="code"><figcaption>Integration sketch</figcaption><pre><code>static struct ubpf_vm *loaded_vm;
+
+static int load_filter(const void *elf, size_t elf_size)
+{
+    char *error_message = NULL;
+
+    loaded_vm = ubpf_create();
+    if (loaded_vm == NULL) {
+        return ENOMEM;
+    }
+    /* Register the allowlisted helpers here, with ubpf_register(). */
+    if (ubpf_load_elf(loaded_vm, elf, elf_size, &amp;error_message) != 0) {
+        fprintf(stderr, "load: %s\n", error_message);
+        free(error_message);
+        ubpf_destroy(loaded_vm);
+        loaded_vm = NULL;
+        return EINVAL;
+    }
+    return EOK;
+}
+
+static uint64_t run_sensor_filter(qnxbpf_ctx_t *ctx)
+{
+    uint64_t action = 0;
+
+    if (ubpf_exec(loaded_vm, ctx, sizeof(*ctx), &amp;action) != 0) {
+        return UINT64_MAX;   /* Unknown action: the caller returns EIO. */
+    }
+    return action;
+}</code></pre></figure>
+<p>Run your verifier on the bytecode before you attach the program.</p>
+
+<div class="warn"><p><strong>Large devctl messages.</strong> The QNX <code>devctl()</code> macros store the data size in 14 bits, so the limit is 16383 bytes. <code>qnxbpf_load_req_t</code> is larger than that. A plain <code>devctl()</code> with <code>DCMD_QNXBPF_LOAD</code> therefore has a bad size and direction. Examine <code>&lt;devctl.h&gt;</code> in your SDP. Test <code>devctlv()</code> with explicit IOVs, or send the program with <code>write()</code>.</p></div>
+</section>
+
+<!-- ==================== STEP 6 ==================== -->
+<section class="step" id="step-6" data-minutes="25">
+<h2 tabindex="-1">6. Enforcing Zero Bypass with QNX 8.0 secpol (secpolcompile)</h2>
+<p class="time">Estimated time: 25 minutes</p>
+
+<p>A filter is mandatory only if no client can go around it. A QNX security policy gives each process a type. The kernel then permits only the connections that the policy names.</p>
+<p>The rule is on the channel, not on the path name. The driver owns the channel of <code>/dev/priv/sensor0</code>. Only <code>qnx-bpfd_t</code> can connect to it.</p>
+
+<h3>Write the policy</h3>
+<figure class="code"><figcaption>tutorial/qnx-bpf.secpol</figcaption><pre><code># One type for each role.
+type sensor_drv_t;
+type qnx-bpfd_t;
+type sensor_client_t;
+
+# Each server can attach only its own paths.
+allow_attach sensor_drv_t /dev/priv/sensor0;
+allow_attach qnx-bpfd_t /dev/sensor0;
+allow_attach qnx-bpfd_t /dev/qnx-bpf;
+
+# The only route to the raw sensor is through the daemon.
+allow qnx-bpfd_t sensor_drv_t:channel connect;
+allow sensor_client_t qnx-bpfd_t:channel connect;
+
+# There is no rule for sensor_client_t to sensor_drv_t.
+# A missing rule is a denial.
+
+allow sensor_drv_t self:ability { pathspace public_channel };
+allow qnx-bpfd_t self:ability { pathspace public_channel };</code></pre></figure>
+
+<div class="warn"><p><strong>This is the mediation part of a policy, not a full system policy.</strong></p><p>Real processes also connect to system services, such as the logger and the console. Use <code>secpolgenerate</code> on a test target to find these rules. Review each generated rule before you accept it.</p></div>
+
+<h3>Compile the policy</h3>
+<figure class="code"><figcaption>Host shell</figcaption><pre><code>secpolcompile -o "$OUT/secpol.bin" tutorial/qnx-bpf.secpol
+scp "$OUT/secpol.bin" "$TARGET:/tmp/"</code></pre></figure>
+<p>If the compiler rejects a statement, compare it with the policy language reference of your SDP. If it rejects a hyphen in a type name, put the name in the form that the reference shows.</p>
+
+<h3>Load the policy</h3>
+<p>The system loads the policy with <code>secpolpush</code> during startup. Add your rules to the policy of the image, then build the image again. Do not push a partial policy to a running system. It can block your own shell.</p>
+<figure class="code"><figcaption>Boot script order</figcaption><pre><code># 1. procnto starts.
+# 2. Push the compiled policy before the servers start.
+secpolpush
+# 3. Start each server with its own type.
+on -T sensor_drv_t /tmp/sensor &amp;
+on -T qnx-bpfd_t /tmp/mediator &amp;</code></pre></figure>
+
+<h3>Try to bypass the filter</h3>
+<figure class="code"><figcaption>Target shell (root)</figcaption><pre><code>on -T sensor_client_t /tmp/read_sensor /dev/sensor0
+on -T sensor_client_t /tmp/read_sensor /dev/priv/sensor0</code></pre></figure>
+<p>The first command must print ten values. The second command must fail. The project expects <code>EPERM</code>. Record the real output of your target:</p>
+<figure class="code"><figcaption>Result to record</figcaption><pre data-no-copy><code>[MEASURED ON TARGET] output of the public path
+[MEASURED ON TARGET] output and errno of the private path</code></pre></figure>
+
+<h3>Make sure that the test is valid</h3>
+<ul>
+<li>Run the private read as root. Root must also get a denial.</li>
+<li>Start the client without <code>-T</code>. Make sure that your policy gives the default type no connection to the driver.</li>
+<li>Examine the denials with <code>secpolmonitor</code>.</li>
+</ul>
+
+<fieldset class="quiz needs-js" data-answer="c" data-why="File permissions and path names are not the control. The kernel checks the types when a client connects to the channel.">
+<legend>Check: what stops a root client that knows the private path?</legend>
+<label><input type="radio" name="q6" value="a"> The file mode of <code>/dev/priv/sensor0</code>.</label>
+<label><input type="radio" name="q6" value="b"> The path name is not public.</label>
+<label><input type="radio" name="q6" value="c"> The policy has no <code>channel connect</code> rule for its type.</label>
+<output></output>
+</fieldset>
+</section>
+
+<!-- ==================== STEP 7 ==================== -->
+<section class="step" id="step-7" data-minutes="30">
+<h2 tabindex="-1">7. Proving Hard Real-Time Isolation with SCHED_SPORADIC and RUNMASK</h2>
+<p class="time">Estimated time: 30 minutes</p>
+
+<p>QNX OS 8.0 has no adaptive partitioning (APS). You use two per-thread controls in its place:</p>
+<ul>
+<li><code>SCHED_SPORADIC</code> limits how long a thread runs at its high priority in each period.</li>
+<li><code>_NTO_TCTL_RUNMASK</code> limits the cores that a thread can use.</li>
+</ul>
+<p>When a sporadic thread uses its budget, the kernel drops it to a low priority. The thread does not stop. It can use idle time, but it cannot delay a thread of higher priority.</p>
+
+<h3>Explore the budget model</h3>
+<div class="model needs-js">
+<label><span>Budget (ms)</span><input id="budget" type="range" min="1" max="20" value="2"><output id="budget-value">2 ms</output></label>
+<label><span>Replenishment period (ms)</span><input id="period" type="range" min="5" max="50" value="20"><output id="period-value">20 ms</output></label>
+<div id="timeline" role="img" aria-label="Timeline of 100 milliseconds"></div>
+<div class="key-row"><span><b style="background:var(--warn-line)"></b>Probe at high priority</span><span><b style="background:var(--tint)"></b>Control loop can preempt the probe</span></div>
+<p id="model-text" aria-live="polite"></p>
+<p><small>This is an ideal model of one core over 100 ms. It is not a measurement.</small></p>
+</div>
+
+<h3>Write the experiment</h3>
+<p>The control thread wakes each millisecond at priority 40. The probe thread is busy for the full run. The program has four modes:</p>
+<div class="scroll"><table>
+<thead><tr><th>Mode</th><th>Probe priority</th><th>Probe core</th><th>Expected effect</th></tr></thead>
+<tbody>
+<tr><td><code>baseline</code></td><td>No probe</td><td>None</td><td>Reference jitter</td></tr>
+<tr><td><code>fifo</code></td><td>FIFO 50</td><td>Same core</td><td>The probe starves the control loop</td></tr>
+<tr><td><code>sporadic</code></td><td>50, then 10</td><td>Same core</td><td>The delay is near the budget, or less</td></tr>
+<tr><td><code>runmask</code></td><td>50, then 10</td><td>Other core</td><td>Jitter is near the baseline</td></tr>
+</tbody></table></div>
+<figure class="code"><figcaption>tutorial/rt_isolation.c</figcaption><pre><code>#include &lt;errno.h&gt;
+#include &lt;pthread.h&gt;
+#include &lt;sched.h&gt;
+#include &lt;stdint.h&gt;
+#include &lt;stdio.h&gt;
+#include &lt;stdlib.h&gt;
+#include &lt;string.h&gt;
+#include &lt;time.h&gt;
+#include &lt;sys/neutrino.h&gt;
+#include &lt;sys/syspage.h&gt;
+
+#define NANOSECONDS_PER_SECOND 1000000000ULL
+#define CONTROL_TICKS 10000U
+#define CONTROL_PERIOD_NS 1000000ULL
+#define CONTROL_PRIORITY 40
+#define PROBE_HIGH_PRIORITY 50
+#define PROBE_LOW_PRIORITY 10
+#define PROBE_BUDGET_NS 2000000L
+#define PROBE_PERIOD_NS 20000000L
+#define PROBE_RUN_SECONDS 10ULL
+#define CORE_0_MASK 0x1U
+#define CORE_1_MASK 0x2U
+
+typedef struct probe_config {
+    int use_sporadic;
+    uintptr_t core_mask;
+} probe_config_t;
+
+static uint64_t jitter_ns[CONTROL_TICKS];
+static uint64_t probe_cpu_ns;
+
+static void exit_on_error(int error, const char *operation)
+{
+    if (error != EOK) {
+        fprintf(stderr, "%s: %s\n", operation, strerror(error));
+        exit(EXIT_FAILURE);
+    }
+}
+
+static uint64_t read_clock_ns(clockid_t clock)
+{
+    struct timespec now;
+    if (clock_gettime(clock, &amp;now) == -1) {
+        exit_on_error(errno, "clock_gettime");
+    }
+    return (uint64_t)now.tv_sec * NANOSECONDS_PER_SECOND + (uint64_t)now.tv_nsec;
+}
+
+static void pin_this_thread(uintptr_t core_mask)
+{
+    if (ThreadCtl(_NTO_TCTL_RUNMASK, (void *)core_mask) == -1) {
+        exit_on_error(errno, "ThreadCtl RUNMASK");
+    }
+}
+
+static void set_fifo_priority(int priority)
+{
+    struct sched_param param;
+    memset(&amp;param, 0, sizeof(param));
+    param.sched_priority = priority;
+    exit_on_error(pthread_setschedparam(pthread_self(), SCHED_FIFO, &amp;param), "SCHED_FIFO");
+}
+
+static void set_sporadic_budget(void)
+{
+    struct sched_param param;
+    memset(&amp;param, 0, sizeof(param));
+    param.sched_priority = PROBE_HIGH_PRIORITY;
+    param.sched_ss_low_priority = PROBE_LOW_PRIORITY;
+    param.sched_ss_init_budget.tv_nsec = PROBE_BUDGET_NS;
+    param.sched_ss_repl_period.tv_nsec = PROBE_PERIOD_NS;
+    param.sched_ss_max_repl = 5;
+    exit_on_error(pthread_setschedparam(pthread_self(), SCHED_SPORADIC, &amp;param), "SCHED_SPORADIC");
+}
+
+/* The probe stops on its own clock. A starved control loop cannot stop it. */
+static void *run_busy_probe(void *argument)
+{
+    const probe_config_t *config = argument;
+    uint64_t cycles_to_run = SYSPAGE_ENTRY(qtime)-&gt;cycles_per_sec * PROBE_RUN_SECONDS;
+
+    pin_this_thread(config-&gt;core_mask);
+    if (config-&gt;use_sporadic) {
+        set_sporadic_budget();
+    } else {
+        set_fifo_priority(PROBE_HIGH_PRIORITY);
+    }
+    uint64_t start = ClockCycles();
+    while (ClockCycles() - start &lt; cycles_to_run) {
+    }
+    probe_cpu_ns = read_clock_ns(CLOCK_THREAD_CPUTIME_ID);
+    return NULL;
+}
+
+static void *run_control_loop(void *argument)
+{
+    (void)argument;
+    pin_this_thread(CORE_0_MASK);
+    set_fifo_priority(CONTROL_PRIORITY);
+
+    uint64_t deadline_ns = read_clock_ns(CLOCK_MONOTONIC);
+    for (uint32_t tick = 0; tick &lt; CONTROL_TICKS; tick++) {
+        deadline_ns += CONTROL_PERIOD_NS;
+        struct timespec deadline = {
+            .tv_sec = (time_t)(deadline_ns / NANOSECONDS_PER_SECOND),
+            .tv_nsec = (long)(deadline_ns % NANOSECONDS_PER_SECOND)
+        };
+        exit_on_error(clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &amp;deadline, NULL), "clock_nanosleep");
+        uint64_t now_ns = read_clock_ns(CLOCK_MONOTONIC);
+        jitter_ns[tick] = now_ns &gt; deadline_ns ? now_ns - deadline_ns : 0;
+    }
+    return NULL;
+}
+
+static int compare_jitter(const void *left, const void *right)
+{
+    uint64_t a = *(const uint64_t *)left;
+    uint64_t b = *(const uint64_t *)right;
+    return (a &gt; b) - (a &lt; b);
+}
+
+static void print_jitter_report(const char *mode)
+{
+    uint32_t deadline_misses = 0;
+    for (uint32_t i = 0; i &lt; CONTROL_TICKS; i++) {
+        if (jitter_ns[i] &gt;= CONTROL_PERIOD_NS) {
+            deadline_misses++;
+        }
+    }
+    qsort(jitter_ns, CONTROL_TICKS, sizeof(jitter_ns[0]), compare_jitter);
+    printf("mode=%s ticks=%u misses=%u p50_ns=%llu p99_ns=%llu max_ns=%llu probe_cpu_ns=%llu\n",
+           mode, CONTROL_TICKS, deadline_misses,
+           (unsigned long long)jitter_ns[CONTROL_TICKS / 2U],
+           (unsigned long long)jitter_ns[CONTROL_TICKS * 99U / 100U],
+           (unsigned long long)jitter_ns[CONTROL_TICKS - 1U],
+           (unsigned long long)probe_cpu_ns);
+}
+
+int main(int argc, char **argv)
+{
+    const char *mode = argc == 2 ? argv[1] : "";
+    int use_probe = strcmp(mode, "baseline") != 0;
+    probe_config_t config = { .use_sporadic = 1, .core_mask = CORE_0_MASK };
+    pthread_t control_thread;
+    pthread_t probe_thread;
+
+    if (strcmp(mode, "fifo") == 0) {
+        config.use_sporadic = 0;
+    } else if (strcmp(mode, "runmask") == 0) {
+        config.core_mask = CORE_1_MASK;
+    } else if (strcmp(mode, "sporadic") != 0 &amp;&amp; use_probe) {
+        fprintf(stderr, "usage: %s baseline|fifo|sporadic|runmask\n", argv[0]);
+        return EXIT_FAILURE;
+    }
+
+    exit_on_error(pthread_create(&amp;control_thread, NULL, run_control_loop, NULL), "pthread_create");
+    if (use_probe) {
+        exit_on_error(pthread_create(&amp;probe_thread, NULL, run_busy_probe, &amp;config), "pthread_create");
+        exit_on_error(pthread_join(probe_thread, NULL), "pthread_join");
+    }
+    exit_on_error(pthread_join(control_thread, NULL), "pthread_join");
+    print_jitter_report(mode);
+    return EXIT_SUCCESS;
+}</code></pre></figure>
+
+<h3>Run the experiment</h3>
+<div class="warn"><p>The <code>fifo</code> mode occupies one core for 10 seconds. On QEMU, use at least two CPUs. Do not run this test on a system that controls equipment.</p></div>
+<figure class="code"><figcaption>Host shell</figcaption><pre><code>qcc -V"$QCC_VARIANT" -std=gnu11 -O2 -Wall -Wextra \
+  tutorial/rt_isolation.c -o "$OUT/rt_isolation"
+scp "$OUT/rt_isolation" "$TARGET:/tmp/"
+ssh "$TARGET" 'for mode in baseline fifo sporadic runmask; do /tmp/rt_isolation $mode; done'</code></pre></figure>
+
+<h3>Record your results</h3>
+<div class="scroll"><table>
+<thead><tr><th>Mode</th><th>Deadline misses</th><th>p50</th><th>p99</th><th>Maximum</th></tr></thead>
+<tbody>
+<tr><td>baseline</td><td colspan="4">[MEASURED ON TARGET]</td></tr>
+<tr><td>fifo</td><td colspan="4">[MEASURED ON TARGET]</td></tr>
+<tr><td>sporadic</td><td colspan="4">[MEASURED ON TARGET]</td></tr>
+<tr><td>runmask</td><td colspan="4">[MEASURED ON TARGET]</td></tr>
+</tbody></table></div>
+<p>In this setup, the budget of 2 ms is longer than the control period of 1 ms. Expect some deadline misses in <code>sporadic</code> mode. The delay is bounded, but it is not zero. To meet each deadline on a shared core, keep the probe priority below the control priority.</p>
+
+<h3>Know the limits of the proof</h3>
+<ul>
+<li>A measurement shows observed behavior. It does not prove a worst case.</li>
+<li>Use Raspberry Pi 5 data for timing claims. The host scheduler adds jitter to QEMU.</li>
+<li><code>RUNMASK</code> separates cores. Cores still share memory bandwidth and some cache.</li>
+<li>With priority inheritance, a server thread can run at the priority of its client. Do not assume that its own budget limits that work. Test it.</li>
+</ul>
+
+<fieldset class="quiz needs-js" data-answer="b" data-why="The thread continues at the low priority until the kernel replenishes its budget.">
+<legend>Check: a SCHED_SPORADIC thread uses its full budget. What occurs?</legend>
+<label><input type="radio" name="q7" value="a"> The kernel ends the thread.</label>
+<label><input type="radio" name="q7" value="b"> Its priority drops to <code>sched_ss_low_priority</code>.</label>
+<label><input type="radio" name="q7" value="c"> It moves to another core.</label>
+<output></output>
+</fieldset>
+</section>
+
+<!-- ==================== STEP 8 ==================== -->
+<section class="step" id="step-8" data-minutes="20">
+<h2 tabindex="-1">8. Streaming Lock-Free /dev/shmem Telemetry to QNX-BPF Studio</h2>
+<p class="time">Estimated time: 20 minutes</p>
+
+<p>A dashboard must not delay the daemon. The daemon therefore writes its counters to shared memory. Readers map the same object as read-only.</p>
+<p>The object name is <code>/qnxbpf_maps</code>. On the target, you see it as <code>/dev/shmem/qnxbpf_maps</code>. Its layout is <code>qnxbpf_shm_state_t</code>.</p>
+
+<h3>Understand the sequence counter</h3>
+<ol>
+<li>The writer makes <code>seq_lock</code> odd.</li>
+<li>The writer changes the data.</li>
+<li>The writer makes <code>seq_lock</code> even.</li>
+<li>The reader copies the data between two reads of <code>seq_lock</code>.</li>
+<li>If the value is odd or different, the reader tries again.</li>
+</ol>
+<p>The writer never waits for a reader. This design permits only one writer thread. If the daemon has more threads, send the updates to one thread.</p>
+
+<h3>Write a publisher and a reader</h3>
+<p>The publisher simulates the daemon. Use it only for this step. Stop the real daemon first, because both use the same object.</p>
+<figure class="code"><figcaption>tutorial/telemetry.c</figcaption><pre><code>#include &lt;errno.h&gt;
+#include &lt;fcntl.h&gt;
+#include &lt;stdio.h&gt;
+#include &lt;stdlib.h&gt;
+#include &lt;string.h&gt;
+#include &lt;unistd.h&gt;
+#include &lt;sys/mman.h&gt;
+#include &lt;sys/stat.h&gt;
+#include &lt;sys/neutrino.h&gt;
+#include &lt;sys/syspage.h&gt;
+#include "qnxbpf_abi.h"
+
+#define MAX_COPY_ATTEMPTS 1000
+
+static qnxbpf_shm_state_t snapshot;
+
+static void begin_shared_update(qnxbpf_shm_state_t *shared)
+{
+    __atomic_store_n(&amp;shared-&gt;seq_lock, shared-&gt;seq_lock + 1U, __ATOMIC_RELAXED);
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+}
+
+static void end_shared_update(qnxbpf_shm_state_t *shared)
+{
+    __atomic_store_n(&amp;shared-&gt;seq_lock, shared-&gt;seq_lock + 1U, __ATOMIC_RELEASE);
+}
+
+static int copy_stable_snapshot(const qnxbpf_shm_state_t *shared)
+{
+    for (int attempt = 0; attempt &lt; MAX_COPY_ATTEMPTS; attempt++) {
+        uint64_t before = __atomic_load_n(&amp;shared-&gt;seq_lock, __ATOMIC_ACQUIRE);
+        if (before % 2U != 0) {
+            continue;
+        }
+        memcpy(&amp;snapshot, shared, sizeof(snapshot));
+        __atomic_thread_fence(__ATOMIC_ACQUIRE);
+        uint64_t after = __atomic_load_n(&amp;shared-&gt;seq_lock, __ATOMIC_RELAXED);
+        if (before == after) {
+            return 0;
+        }
+    }
+    return -1;
+}
+
+static int publish_demo_counters(void)
+{
+    int shm_fd = shm_open(QNXBPF_SHM_PATH, O_RDWR | O_CREAT, 0644);
+    if (shm_fd == -1 || ftruncate(shm_fd, sizeof(qnxbpf_shm_state_t)) == -1) {
+        perror("create shared memory");
+        return EXIT_FAILURE;
+    }
+    qnxbpf_shm_state_t *shared = mmap(NULL, sizeof(*shared), PROT_READ | PROT_WRITE, MAP_SHARED, shm_fd, 0);
+    if (shared == MAP_FAILED) {
+        perror("mmap");
+        return EXIT_FAILURE;
+    }
+    memset(shared, 0, sizeof(*shared));
+    begin_shared_update(shared);
+    shared-&gt;magic = QNXBPF_MAGIC;
+    shared-&gt;version = QNXBPF_ABI_VERSION;
+    shared-&gt;cycles_per_sec = SYSPAGE_ENTRY(qtime)-&gt;cycles_per_sec;
+    shared-&gt;active_prog_count = 1;
+    end_shared_update(shared);
+
+    for (;;) {
+        begin_shared_update(shared);
+        shared-&gt;progs[0].active = 1;
+        shared-&gt;progs[0].invocations++;
+        shared-&gt;progs[0].passes++;
+        end_shared_update(shared);
+        usleep(1000);
+    }
+}
+
+static int stream_snapshots_as_json(void)
+{
+    int shm_fd = shm_open(QNXBPF_SHM_PATH, O_RDONLY, 0);
+    if (shm_fd == -1) {
+        perror("shm_open");
+        return EXIT_FAILURE;
+    }
+    struct stat object_info;
+    if (fstat(shm_fd, &amp;object_info) == -1 || object_info.st_size &lt; (off_t)sizeof(snapshot)) {
+        fprintf(stderr, "shared memory object has a bad size\n");
+        return EXIT_FAILURE;
+    }
+    const qnxbpf_shm_state_t *shared = mmap(NULL, sizeof(*shared), PROT_READ, MAP_SHARED, shm_fd, 0);
+    if (shared == MAP_FAILED) {
+        perror("mmap");
+        return EXIT_FAILURE;
+    }
+    for (;;) {
+        if (copy_stable_snapshot(shared) == -1) {
+            fprintf(stderr, "writer is busy, skip this snapshot\n");
+        } else if (snapshot.magic != QNXBPF_MAGIC || snapshot.version != QNXBPF_ABI_VERSION) {
+            fprintf(stderr, "ABI mismatch\n");
+            return EXIT_FAILURE;
+        } else {
+            printf("{\"seq\":%llu,\"programs\":%u,\"invocations\":%llu,\"passes\":%llu,\"drops\":%llu,\"max_cycles\":%llu}\n",
+                   (unsigned long long)snapshot.seq_lock,
+                   (unsigned)snapshot.active_prog_count,
+                   (unsigned long long)snapshot.progs[0].invocations,
+                   (unsigned long long)snapshot.progs[0].passes,
+                   (unsigned long long)snapshot.progs[0].drops,
+                   (unsigned long long)snapshot.progs[0].max_cycles);
+            fflush(stdout);
+        }
+        usleep(200000);
+    }
+}
+
+int main(int argc, char **argv)
+{
+    if (argc == 2 &amp;&amp; strcmp(argv[1], "publish") == 0) {
+        return publish_demo_counters();
+    }
+    if (argc == 2 &amp;&amp; strcmp(argv[1], "stream") == 0) {
+        return stream_snapshots_as_json();
+    }
+    fprintf(stderr, "usage: %s publish|stream\n", argv[0]);
+    return EXIT_FAILURE;
+}</code></pre></figure>
+
+<h3>Stream the data to the host</h3>
+<figure class="code"><figcaption>Host shell</figcaption><pre><code>qcc -V"$QCC_VARIANT" -std=gnu11 -O2 -Wall -Wextra -Iinclude \
+  tutorial/telemetry.c -o "$OUT/telemetry"
+scp "$OUT/telemetry" "$TARGET:/tmp/"</code></pre></figure>
+<figure class="code"><figcaption>Target shell (root)</figcaption><pre><code>/tmp/telemetry publish &amp;
+ls -l /dev/shmem/qnxbpf_maps</code></pre></figure>
+<figure class="code"><figcaption>Host shell</figcaption><pre><code>ssh "$TARGET" /tmp/telemetry stream</code></pre></figure>
+<p>You get one JSON object on each line, five times each second. In each line, <code>invocations</code> must equal <code>passes</code>. A difference shows a torn read.</p>
+
+<h3>Connect QNX-BPF Studio</h3>
+<p>The Studio shows the same fields: program counters, jitter histogram, and the event ring. For its start command and input format, refer to the repository README.</p>
+
+<h3>Convert cycles to time</h3>
+<p>Divide a cycle count by <code>cycles_per_sec</code>. Do not divide by the CPU frequency. On AArch64, <code>ClockCycles()</code> uses the generic timer, which is slower than the CPU clock. Time a batch of filter runs, because one run can be shorter than one timer tick.</p>
+
+<h3>Clean up</h3>
+<figure class="code"><figcaption>Target shell (root)</figcaption><pre><code>slay -f telemetry mediator sensor
+rm -f /dev/shmem/qnxbpf_maps
+rm -f /tmp/telemetry /tmp/mediator /tmp/sensor /tmp/read_sensor /tmp/rt_isolation</code></pre></figure>
+
+<h3>You are done</h3>
+<p>You built a bounded verifier, an eBPF filter, and a mediated device. You closed the bypass with a security policy. You measured a busy thread under two containment controls. You then read live telemetry without a lock.</p>
+<p>Continue with these references:</p>
+<ul>
+<li><a href="../docs/QNX-PORTING-NOTES.md">QNX 8.0 porting notes</a>: W^X, I-cache and scheduling.</li>
+<li><a href="../README.md">Repository README</a>: the QNX 8.0 Evidence Map.</li>
+<li><a href="https://www.qnx.com/developers/docs/8.0/">QNX SDP 8.0 documentation</a>.</li>
+<li><a href="https://qnx.github.io/codelabs/">More QNX codelabs</a>.</li>
+</ul>
+</section>
+
+<footer class="pager needs-js">
+<button class="btn" type="button" id="previous">Back</button>
+<button class="btn primary" type="button" id="next">Next</button>
+</footer>
+</main>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  const root = document.documentElement;
+  const steps = Array.from(document.querySelectorAll(".step"));
+  const links = Array.from(document.querySelectorAll("nav.steps a"));
+  const previousButton = document.getElementById("previous");
+  const nextButton = document.getElementById("next");
+  root.classList.add("js");
+
+  /* Storage can be blocked for file:// pages. The codelab works without it. */
+  function loadSetting(name) {
+    try { return localStorage.getItem(name); } catch (error) { return null; }
+  }
+  function saveSetting(name, value) {
+    try { localStorage.setItem(name, value); } catch (error) { /* Progress is optional. */ }
+  }
+
+  function readStepFromAddress() {
+    const match = /^#step-(\d+)$/.exec(location.hash);
+    const number = match ? Number(match[1]) : 0;
+    return number >= 1 && number <= steps.length ? number - 1 : -1;
+  }
+
+  let currentStep = -1;
+  function showStep(index, moveFocus) {
+    let minutesLeft = 0;
+    currentStep = index;
+    steps.forEach(function (step, i) {
+      step.classList.toggle("active", i === index);
+      if (i >= index) { minutesLeft += Number(step.dataset.minutes); }
+    });
+    links.forEach(function (link, i) {
+      link.classList.toggle("done", i < index);
+      if (i === index) { link.setAttribute("aria-current", "step"); }
+      else { link.removeAttribute("aria-current"); }
+    });
+    document.getElementById("time-left").textContent = minutesLeft + " min remaining";
+    previousButton.disabled = index === 0;
+    nextButton.disabled = index === steps.length - 1;
+    saveSetting("qnxbpf-step", String(index + 1));
+    if (moveFocus) {
+      window.scrollTo(0, 0);
+      steps[index].querySelector("h2").focus({ preventScroll: true });
+    }
+  }
+
+  window.addEventListener("hashchange", function () {
+    const index = readStepFromAddress();
+    if (index >= 0) { showStep(index, true); }
+  });
+  previousButton.addEventListener("click", function () { location.hash = "step-" + currentStep; });
+  nextButton.addEventListener("click", function () { location.hash = "step-" + (currentStep + 2); });
+
+  /* Copy buttons */
+  async function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.style.position = "fixed";
+    document.body.appendChild(area);
+    area.select();
+    const copied = document.execCommand("copy");
+    area.remove();
+    if (!copied) { throw new Error("copy failed"); }
+  }
+  document.querySelectorAll("figure.code").forEach(function (figure) {
+    const pre = figure.querySelector("pre");
+    if (pre.hasAttribute("data-no-copy")) { return; }
+    const caption = figure.querySelector("figcaption");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "Copy";
+    button.setAttribute("aria-label", "Copy code: " + caption.textContent);
+    caption.appendChild(button);
+    button.addEventListener("click", async function () {
+      try {
+        await copyText(pre.textContent + "\n");
+        button.textContent = "Copied";
+      } catch (error) {
+        button.textContent = "Copy failed";
+      }
+      setTimeout(function () { button.textContent = "Copy"; }, 1600);
+    });
+  });
+
+  /* Target selection */
+  const targetButtons = document.querySelectorAll("[data-set-target]");
+  function selectTarget(target) {
+    root.dataset.target = target;
+    targetButtons.forEach(function (button) {
+      button.setAttribute("aria-pressed", String(button.dataset.setTarget === target));
+    });
+    saveSetting("qnxbpf-target", target);
+  }
+  targetButtons.forEach(function (button) {
+    button.addEventListener("click", function () { selectTarget(button.dataset.setTarget); });
+  });
+  selectTarget(loadSetting("qnxbpf-target") === "aarch64le" ? "aarch64le" : "x86_64");
+
+  /* Quizzes */
+  document.querySelectorAll(".quiz").forEach(function (quiz) {
+    quiz.addEventListener("change", function (event) {
+      const isCorrect = event.target.value === quiz.dataset.answer;
+      const result = quiz.querySelector("output");
+      result.className = isCorrect ? "good" : "bad";
+      result.textContent = isCorrect ? "Correct. " + quiz.dataset.why : "Not correct. Try again.";
+    });
+  });
+
+  /* Budget model for Step 7 */
+  const budgetInput = document.getElementById("budget");
+  const periodInput = document.getElementById("period");
+  function addTimelineBlock(timeline, length, isHigh) {
+    const block = document.createElement("i");
+    block.style.width = length + "%";
+    if (isHigh) { block.className = "high"; }
+    timeline.appendChild(block);
+  }
+  function drawBudgetModel() {
+    const windowMs = 100;
+    const period = Number(periodInput.value);
+    const budget = Math.min(Number(budgetInput.value), period);
+    const timeline = document.getElementById("timeline");
+    budgetInput.value = budget;
+    document.getElementById("budget-value").textContent = budget + " ms";
+    document.getElementById("period-value").textContent = period + " ms";
+    timeline.textContent = "";
+    for (let start = 0; start < windowMs; start += period) {
+      const highEnd = Math.min(start + budget, windowMs);
+      const periodEnd = Math.min(start + period, windowMs);
+      addTimelineBlock(timeline, highEnd - start, true);
+      addTimelineBlock(timeline, periodEnd - highEnd, false);
+    }
+    const share = (100 * budget / period).toFixed(1);
+    document.getElementById("model-text").textContent = budget === period
+      ? "The budget equals the period. The probe never drops its priority, so it starves the control loop."
+      : "The probe can delay the control loop for " + budget + " ms in each " + period
+        + " ms. Its high-priority share of the core is " + share + " percent.";
+  }
+  budgetInput.addEventListener("input", drawBudgetModel);
+  periodInput.addEventListener("input", drawBudgetModel);
+  drawBudgetModel();
+
+  /* First view: the address, then the saved step, then Step 1. */
+  let firstStep = readStepFromAddress();
+  if (firstStep < 0) {
+    const saved = Number(loadSetting("qnxbpf-step"));
+    firstStep = saved >= 1 && saved <= steps.length ? saved - 1 : 0;
+  }
+  showStep(firstStep, false);
+}());
+</script>
+</body>
+</html>

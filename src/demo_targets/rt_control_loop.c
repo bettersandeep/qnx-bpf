@@ -346,19 +346,43 @@ static int run_bypass_test(void)
     return 0;
 }
 
+static bool parse_u64_arg(const char *text, uint64_t *out)
+{
+    if (text == NULL || *text < '0' || *text > '9') {
+        return false;
+    }
+    char *end = NULL;
+    unsigned long long val = strtoull(text, &end, 10);
+    if (end == text || *end != '\0') {
+        return false;
+    }
+    *out = (uint64_t)val;
+    return true;
+}
+
 static bool parse_options(int argc, char **argv, loop_config_t *config)
 {
     int option;
+    uint64_t parsed = 0;
     while ((option = getopt(argc, argv, "t:p:m:sb")) != -1) {
         switch (option) {
         case 't':
-            config->duration_ticks = strtoul(optarg, NULL, 10) * TICKS_PER_SECOND;
+            if (!parse_u64_arg(optarg, &parsed)) {
+                return false;
+            }
+            config->duration_ticks = parsed * TICKS_PER_SECOND;
             break;
         case 'p':
-            config->priority = atoi(optarg);
+            if (!parse_u64_arg(optarg, &parsed) || parsed == 0 || parsed > 63U) {
+                return false;
+            }
+            config->priority = (int)parsed;
             break;
         case 'm':
-            config->deadline_ns = strtoul(optarg, NULL, 10) * 1000U;
+            if (!parse_u64_arg(optarg, &parsed)) {
+                return false;
+            }
+            config->deadline_ns = parsed * 1000U;
             break;
         case 's':
             config->stress_on = true;

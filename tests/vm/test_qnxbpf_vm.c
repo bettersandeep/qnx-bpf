@@ -617,13 +617,16 @@ static void test_log_event_helper(void)
 
 static void test_pid_and_clock_helpers(void)
 {
-    /* The program overwrites client_pid, and GET_PID must still return the real one. */
-    const qnxbpf_insn_t get_pid[] = {
+    /* Context header fields are read-only: writing client_pid faults and drops. */
+    const qnxbpf_insn_t spoof_pid[] = {
         STORE_IMM(QBPF_SIZE_W, 1, (int16_t)offsetof(qnxbpf_ctx_t, client_pid), 1),
         CALL(QNXBPF_HELPER_GET_PID), EXIT};
+    const qnxbpf_insn_t get_pid[] = {CALL(QNXBPF_HELPER_GET_PID), EXIT};
     const qnxbpf_insn_t clock[] = {CALL(QNXBPF_HELPER_CLOCK_CYCLES), EXIT};
     qnxbpf_ctx_t ctx = make_ctx();
 
+    CHECK_EQUAL(RUN(spoof_pid, &ctx, NULL), QNXBPF_ACTION_DROP);
+    CHECK_EQUAL(ctx.client_pid, 4242);
     CHECK_EQUAL(RUN(get_pid, &ctx, NULL), 4242);
 
     uint64_t before = qnxbpf_clock_cycles();

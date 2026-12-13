@@ -387,7 +387,8 @@ class BridgeTest(unittest.TestCase):
             self.assertEqual((status, stderr), (0, ""))
             self.assertIn("program ID 4", stdout)
             endpoint, body = FakeBridge.requests.pop()
-            self.assertEqual(endpoint, "/api/attach")
+            self.assertEqual(endpoint, "/api/control")
+            self.assertEqual(body["action"], "load_attach")
             self.assertEqual((body["name"], body["target_path"], body["exec_mode"]), ("guard", "/dev/sensor0", 1))
             self.assertEqual(base64.b64decode(body["code_b64"]), path.read_bytes())
 
@@ -400,8 +401,8 @@ class BridgeTest(unittest.TestCase):
         self.assertEqual(run_cli("sporadic", "--bridge", self.url, "--enable", "--budget-ms", "20")[0], 0)
         self.assertEqual(run_cli("sporadic", "--bridge", self.url, "--enable", "--budget-ms", "101")[0], 1)
         self.assertEqual(FakeBridge.requests, [
-            ("/api/detach", {"prog_id": 4}),
-            ("/api/sporadic", {"sporadic_enabled": 1, "budget_ms": 20, "period_ms": 100}),
+            ("/api/control", {"action": "detach", "prog_id": 4}),
+            ("/api/control", {"action": "sporadic", "enabled": True, "sporadic_enabled": 1, "budget_ms": 20, "period_ms": 100}),
         ])
         status, _, stderr = run_cli("detach", "--bridge", self.url, "--prog-id", "99")
         self.assertEqual(status, 1)

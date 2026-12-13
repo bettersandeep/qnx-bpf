@@ -128,6 +128,10 @@ static inline unsigned qnxbpf_access_size(uint8_t opcode)
 
 typedef struct qnxbpf_vm qnxbpf_vm_t;
 
+/* Optional event sink so daemons serialize event-ring writes under their own lock. */
+typedef void (*qnxbpf_event_cb_t)(void *userdata, uint32_t client_pid, uint32_t action,
+                                  uint32_t prog_id, int32_t err_code, const char *summary);
+
 /*
  * shm may be NULL: the map and event helpers then return their failure value.
  * The caller keeps ownership of shm and must keep it mapped until destroy.
@@ -138,6 +142,7 @@ void qnxbpf_vm_destroy(qnxbpf_vm_t *vm);
 
 /* Set the prog_id written into ring events. The default is 0. */
 void qnxbpf_vm_set_prog_id(qnxbpf_vm_t *vm, uint32_t prog_id);
+void qnxbpf_vm_set_event_callback(qnxbpf_vm_t *vm, qnxbpf_event_cb_t cb, void *userdata);
 
 /*
  * Report why native code is not in use.

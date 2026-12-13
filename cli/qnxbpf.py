@@ -40,10 +40,8 @@ HELPER_NAMES = {
 # The HTTP contract with the bridge. Request and response fields use the field
 # names of the ABI structs. The program bytes travel as base64 in "code_b64".
 DEFAULT_BRIDGE = "http://127.0.0.1:8765"
-STATUS_ENDPOINT = "/api/status"
-ATTACH_ENDPOINT = "/api/attach"
-DETACH_ENDPOINT = "/api/detach"
-SPORADIC_ENDPOINT = "/api/sporadic"
+STATUS_ENDPOINT = "/api/state"
+CONTROL_ENDPOINT = "/api/control"
 BRIDGE_TIMEOUT_SECONDS = 10
 AI_TIMEOUT_SECONDS = 120
 
@@ -939,7 +937,7 @@ def request_ai_draft(rule):
         response = request_json(
             "https://api.anthropic.com/v1/messages",
             {
-                "model": os.environ.get("ANTHROPIC_MODEL") or "claude-opus-5-5",
+                "model": os.environ.get("ANTHROPIC_MODEL") or "claude-sonnet-4-20250514",
                 "max_tokens": 16000,
                 "messages": messages,
             },
@@ -1005,7 +1003,8 @@ def run_attach(args):
         print(format_verify_report(path, program, report))
         raise ValueError("the program was not sent to the bridge")
 
-    result = call_bridge(args.bridge, ATTACH_ENDPOINT, {
+    result = call_bridge(args.bridge, CONTROL_ENDPOINT, {
+        "action": "load_attach",
         "name": name,
         "target_path": args.target,
         "exec_mode": EXEC_MODES[args.mode],
@@ -1018,7 +1017,7 @@ def run_attach(args):
 
 
 def run_detach(args):
-    call_bridge(args.bridge, DETACH_ENDPOINT, {"prog_id": args.prog_id})
+    call_bridge(args.bridge, CONTROL_ENDPOINT, {"action": "detach", "prog_id": args.prog_id})
     print(f"Detached program {args.prog_id}")
     return 0
 
@@ -1031,7 +1030,9 @@ def run_status(args):
 def run_sporadic(args):
     if not 0 < args.budget_ms <= args.period_ms:
         raise ValueError("the budget must be more than 0 and not more than the period")
-    call_bridge(args.bridge, SPORADIC_ENDPOINT, {
+    call_bridge(args.bridge, CONTROL_ENDPOINT, {
+        "action": "sporadic",
+        "enabled": bool(args.enable),
         "sporadic_enabled": 1 if args.enable else 0,
         "budget_ms": args.budget_ms,
         "period_ms": args.period_ms,

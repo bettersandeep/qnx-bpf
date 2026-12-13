@@ -28,7 +28,7 @@
 /* Short spins first, then sleeps. A lock held this long has a dead owner. */
 #define LOCK_SPIN_LIMIT   100U
 #define LOCK_SLEEP_NS     100000L
-#define LOCK_SLEEP_LIMIT  1000U
+#define LOCK_SLEEP_LIMIT  20000U /* 2s dead-owner timeout: safely above SCHED_SPORADIC periods */
 
 #define SNAPSHOT_ATTEMPTS 1000U
 
@@ -36,6 +36,10 @@ uint64_t bpfd_cycles(void)
 {
 #ifdef __QNX__
     return ClockCycles();
+#elif defined(__aarch64__)
+    uint64_t count;
+    __asm__ volatile("mrs %0, cntvct_el0" : "=r"(count));
+    return count;
 #else
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
@@ -47,6 +51,10 @@ uint64_t bpfd_cycles_per_sec(void)
 {
 #ifdef __QNX__
     return SYSPAGE_ENTRY(qtime)->cycles_per_sec;
+#elif defined(__aarch64__)
+    uint64_t freq;
+    __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(freq));
+    return freq != 0 ? freq : NANOSECONDS_PER_SECOND;
 #else
     return NANOSECONDS_PER_SECOND;
 #endif
@@ -98,9 +106,9 @@ static void clear_shared_page(qnxbpf_shm_state_t *state)
 
 qnxbpf_shm_state_t *bpfd_shm_create(void)
 {
-    /* Everyone can read telemetry. Only the owner and its group can write it. */
+    /* Everyone can read telemetry. Only the owner (qnx-bpfd) can write it. */
     mode_t old_mask = umask(0);
-    int fd = shm_open(QNXBPF_SHM_PATH, O_RDWR | O_CREAT, 0664);
+    int fd = shm_open(QNXBPF_SHM_PATH, O_RDWR | O_CREAT, 0644);
     umask(old_mask);
     if (fd == -1) {
         return NULL;

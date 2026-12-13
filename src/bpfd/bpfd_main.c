@@ -9,16 +9,6 @@
  *
  * The daemon fails closed. If a program faults, or the private sensor is not
  * available, the client gets an error and never gets data that was not checked.
- *
- * This file needs these functions from qnxbpf_vm.h (src/vm):
- *
- *   qnxbpf_vm_t *qnxbpf_vm_create(qnxbpf_shm_state_t *maps);
- *   int  qnxbpf_vm_load(qnxbpf_vm_t *vm, const void *code, uint32_t code_len,
- *                       uint32_t is_elf, uint32_t exec_mode,
- *                       qnxbpf_verify_report_t *report);     0 = verified
- *   int  qnxbpf_vm_exec(qnxbpf_vm_t *vm, qnxbpf_ctx_t *ctx,
- *                       uint64_t *action);                   0 = ran to the end
- *   void qnxbpf_vm_destroy(qnxbpf_vm_t *vm);
  */
 #include <errno.h>
 #include <pthread.h>
@@ -315,7 +305,7 @@ static int mediate_devctl(const client_t *client, uint32_t dcmd, uint8_t *buffer
     }
 
     memcpy(buffer, reply, *reply_len);
-    return run_attached_programs(client, QNXBPF_OP_DEVCTL, dcmd, buffer, reply_len,
+    return run_attached_programs(client, QNXBPF_OP_DEVCTL_REPLY, dcmd, buffer, reply_len,
                                  reply_capacity);
 }
 
@@ -364,6 +354,13 @@ static int schedule_probe_workers(const qnxbpf_config_req_t *config)
     for (uint32_t i = 0; i < PROBE_WORKER_COUNT; i++) {
         int error = pthread_setschedparam(probe_workers[i], policy, &param);
         if (error != 0) {
+            /* Roll back workers already switched so all workers keep one policy. */
+            struct sched_param fallback;
+            memset(&fallback, 0, sizeof(fallback));
+            fallback.sched_priority = (int)DEFAULT_PROBE_PRIO;
+            for (uint32_t j = 0; j < i; j++) {
+                pthread_setschedparam(probe_workers[j], SCHED_RR, &fallback);
+            }
             return error;
         }
     }
@@ -415,13 +412,21 @@ static void publish_program_count(void)
     shared_state->active_prog_count = active_count;
 }
 
-static void publish_loaded_program(const qnxbpf_load_req_t *request, uint32_t client_pid)
+static void vm_event_sink(void *userdata, uint32_t client_pid, uint32_t action,
+                          uint32_t prog_id, int32_t err_code, const char *summary)
+{
+    (void)userdata;
+    bpfd_shm_log_event(shared_state, client_pid, action, prog_id, err_code, summary);
+}
+
+static void publish_loaded_program(const qnxbpf_load_req_t *request, const qnxbpf_vm_t *vm,
+                                   uint32_t client_pid)
 {
     uint64_t held = bpfd_shm_write_lock(shared_state);
     qnxbpf_prog_stats_t *stats = &shared_state->progs[request->prog_id];
     memset(stats, 0, sizeof(*stats));
     stats->prog_id = request->prog_id;
-    stats->exec_mode = request->exec_mode;
+    stats->exec_mode = qnxbpf_vm_jit_status(vm) == 0 ? QNXBPF_MODE_JIT : QNXBPF_MODE_INTERPRETER;
     stats->insn_count = request->report.insn_count;
     memcpy(stats->name, request->name, sizeof(stats->name));
     memcpy(stats->target_path, request->target_path, sizeof(stats->target_path));
@@ -450,6 +455,7 @@ static int load_program(qnxbpf_load_req_t *request, uint32_t client_pid)
         return ENOMEM;
     }
     qnxbpf_vm_set_prog_id(vm, request->prog_id);
+    qnxbpf_vm_set_event_callback(vm, vm_event_sink, NULL);
     int load_error = request->is_elf
         ? qnxbpf_vm_load_elf(vm, request->code, request->code_len, &request->report)
         : qnxbpf_vm_load_raw(vm, request->code, request->code_len, &request->report);
@@ -474,7 +480,7 @@ static int load_program(qnxbpf_load_req_t *request, uint32_t client_pid)
         program->vm = vm;
         program->attached = false;
         memcpy(program->target_path, request->target_path, sizeof(program->target_path));
-        publish_loaded_program(request, client_pid);
+        publish_loaded_program(request, vm, client_pid);
     }
     pthread_mutex_unlock(&programs_lock);
 
@@ -569,9 +575,7 @@ static int configure_probes(const qnxbpf_config_req_t *config, uint32_t client_p
 
     uint64_t held = bpfd_shm_write_lock(shared_state);
     shared_state->rt.sporadic_enabled = enabled ? 1U : 0U;
-    if (enabled) {
-        shared_state->rt.probe_core = (uint32_t)__builtin_ctz(config->probe_core_mask);
-    }
+    shared_state->rt.probe_core = enabled ? (uint32_t)__builtin_ctz(config->probe_core_mask) : 0U;
     bpfd_shm_append_event(shared_state, client_pid, QNXBPF_ACTION_PASS, 0, 0,
                           enabled ? "sporadic isolation on" : "sporadic isolation off");
     bpfd_shm_write_unlock(shared_state, held);

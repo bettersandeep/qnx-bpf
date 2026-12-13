@@ -100,16 +100,16 @@ static int sensor_io_write(resmgr_context_t *ctp, io_write_t *msg, iofunc_ocb_t 
     if ((msg->i.xtype & _IO_XTYPE_MASK) != _IO_XTYPE_NONE) {
         return ENOSYS;
     }
-    int32_t value_milli;
-    if (_IO_WRITE_GET_NBYTES(msg) != sizeof(value_milli)) {
+    qnxbpf_sensor_frame_t frame;
+    if (_IO_WRITE_GET_NBYTES(msg) != sizeof(frame)) {
         return EINVAL;
     }
-    ssize_t copied = resmgr_msgread(ctp, &value_milli, sizeof(value_milli), sizeof(msg->i));
-    if (copied != (ssize_t)sizeof(value_milli)) {
+    ssize_t copied = resmgr_msgread(ctp, &frame, sizeof(frame), sizeof(msg->i));
+    if (copied != (ssize_t)sizeof(frame)) {
         return EBADMSG;
     }
-    set_center(value_milli);
-    _IO_SET_WRITE_NBYTES(ctp, sizeof(value_milli));
+    set_center(frame.value);
+    _IO_SET_WRITE_NBYTES(ctp, sizeof(frame));
     return _RESMGR_NPARTS(0);
 }
 
@@ -179,12 +179,12 @@ static int handle_sim_message(bpfd_sim_msg_t *message)
         return 0;
     }
     if (message->op == QNXBPF_OP_WRITE) {
-        int32_t value_milli;
-        if (message->data_len != sizeof(value_milli)) {
+        qnxbpf_sensor_frame_t frame;
+        if (message->data_len != sizeof(frame)) {
             return EINVAL;
         }
-        memcpy(&value_milli, message->data, sizeof(value_milli));
-        set_center(value_milli);
+        memcpy(&frame, message->data, sizeof(frame));
+        set_center(frame.value);
         return 0;
     }
     return run_sensor_command(message->dcmd);

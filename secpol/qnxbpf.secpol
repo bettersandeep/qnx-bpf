@@ -25,14 +25,16 @@
 #
 #   on -T sensor_drv_t       sensor_backend &
 #   on -T qnx_bpfd_t         qnx-bpfd &
+#   on -T qnxbpf_bridge_t    qnxbpf-bridge &
 #   on -T rt_ctrl_t          rt_control_loop &
-#   on -T untrusted_client_t -u 1000:0 rt_control_loop -b
+#   on -T untrusted_client_t -u 1000:1000 rt_control_loop -b
 #
 # The process that runs "on -T" must itself have the settypeid ability for these
 # types. That rule belongs in the policy of your launcher, not in this file.
 
 type sensor_drv_t;
 type qnx_bpfd_t;
+type qnxbpf_bridge_t;
 type rt_ctrl_t;
 type untrusted_client_t;
 
@@ -68,6 +70,10 @@ allow_attach qnx_bpfd_t {
 # The only rule that permits a connection to the sensor driver. This is what
 # makes the mediation mandatory. Do not add a second rule for sensor_drv_t.
 allow qnx_bpfd_t sensor_drv_t:channel connect;
+
+# qnxbpf_bridge_t: HTTP telemetry and control bridge
+# Connects to /dev/qnx-bpf on qnx_bpfd_t (never directly to sensor_drv_t).
+allow qnxbpf_bridge_t qnx_bpfd_t:channel connect;
 
 # rt_ctrl_t: the 1 kHz control loop
 

@@ -30,6 +30,8 @@ struct qnxbpf_vm {
     uint32_t exec_mode;
     uint32_t prog_id;
     int jit_status;
+    qnxbpf_event_cb_t event_cb;
+    void *event_cb_userdata;
 };
 
 /* State of one program run. It lives on the caller's stack, so runs can overlap. */
@@ -136,12 +138,24 @@ void qnxbpf_vm_destroy(qnxbpf_vm_t *vm)
 
 void qnxbpf_vm_set_prog_id(qnxbpf_vm_t *vm, uint32_t prog_id)
 {
+    if (vm == NULL) {
+        return;
+    }
     vm->prog_id = prog_id;
+}
+
+void qnxbpf_vm_set_event_callback(qnxbpf_vm_t *vm, qnxbpf_event_cb_t cb, void *userdata)
+{
+    if (vm == NULL) {
+        return;
+    }
+    vm->event_cb = cb;
+    vm->event_cb_userdata = userdata;
 }
 
 int qnxbpf_vm_jit_status(const qnxbpf_vm_t *vm)
 {
-    return vm->jit_status;
+    return vm != NULL ? vm->jit_status : -EINVAL;
 }
 
 static int fail_load(qnxbpf_verify_report_t *report, int status, const char *message)
@@ -209,7 +223,14 @@ int qnxbpf_vm_load_elf(qnxbpf_vm_t *vm, const uint8_t *elf, size_t len,
 static void append_event(const qnxbpf_vm_t *vm, uint32_t client_pid, uint32_t action,
                          int32_t err_code, const char *summary)
 {
+    if (vm->event_cb != NULL) {
+        vm->event_cb(vm->event_cb_userdata, client_pid, action, vm->prog_id, err_code, summary);
+        return;
+    }
     qnxbpf_shm_state_t *shm = vm->shm;
+    if (shm == NULL) {
+        return;
+    }
     uint32_t position = __atomic_fetch_add(&shm->event_head, 1, __ATOMIC_RELAXED);
     qnxbpf_event_t *event = &shm->events[position % QNXBPF_EVENT_RING_SIZE];
 
@@ -252,13 +273,15 @@ static uint64_t call_helper(const qnxbpf_vm_t *vm, const run_state_t *run, int32
         }
         return __atomic_load_n(&shm->map_values[key], __ATOMIC_RELAXED);
     case QNXBPF_HELPER_LOG_EVENT: {
-        if (shm == NULL) {
+        if (shm == NULL && vm->event_cb == NULL) {
             return HELPER_FAILED;
         }
         uint32_t action = (uint32_t)run->regs[1];
         int32_t err_code = (int32_t)run->regs[2];
-        char summary[sizeof(shm->events[0].summary)];
-        snprintf(summary, sizeof(summary), "probe event: action=%u err=%d", action, err_code);
+        uint64_t value = run->regs[3];
+        char summary[sizeof(((qnxbpf_event_t *)0)->summary)];
+        snprintf(summary, sizeof(summary), "probe event: action=%u err=%d val=%llu",
+                 action, err_code, (unsigned long long)value);
         append_event(vm, run->client_pid, action, err_code, summary);
         return 0;
     }
@@ -313,6 +336,12 @@ static bool load_memory(run_state_t *run, uint64_t address, unsigned size, uint6
 
 static bool store_memory(run_state_t *run, uint64_t address, unsigned size, uint64_t value)
 {
+    /* Protect read-only context header fields (magic..timestamp_cycles) from mutation. */
+    uint64_t ctx_offset = address - (uint64_t)(uintptr_t)run->ctx;
+    if (ctx_offset < sizeof(*run->ctx) &&
+        ctx_offset < offsetof(qnxbpf_ctx_t, payload_len)) {
+        return false;
+    }
     uint8_t *memory = resolve_address(run, address, size);
     if (memory == NULL) {
         return false;

@@ -31,7 +31,7 @@ typedef __UINT64_TYPE__ uint64_t;
 #define QNXBPF_OP_READ            1U
 #define QNXBPF_OP_WRITE           2U
 #define QNXBPF_OP_DEVCTL          3U
-#define QNXBPF_OP_IOSOCK          4U
+#define QNXBPF_OP_DEVCTL_REPLY    4U
 
 #define QNXBPF_HELPER_CLOCK_CYCLES  1U
 #define QNXBPF_HELPER_MAP_INC       2U

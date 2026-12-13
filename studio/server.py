@@ -50,6 +50,7 @@ def is_valid_bridge_url(url):
 
 class StudioHandler(BaseHTTPRequestHandler):
     default_bridge = ""
+    allow_custom_bridge = False
 
     def do_GET(self):
         if not self.request_is_local():
@@ -79,7 +80,59 @@ class StudioHandler(BaseHTTPRequestHandler):
         if int(length_header) > MAX_POST_BYTES:
             self.send_json_error(413, "Request body is too large")
             return
-        self.forward_to_bridge(self.rfile.read(int(length_header)))
+        raw_body = self.rfile.read(int(length_header))
+        if urlsplit(self.path).path == "/api/control":
+            try:
+                parsed = json.loads(raw_body.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                self.send_json_error(400, "Invalid JSON payload")
+                return
+            if isinstance(parsed, dict) and parsed.get("action") == "compile_attach":
+                self.handle_compile_attach(parsed)
+                return
+        self.forward_to_bridge(raw_body)
+
+    def handle_compile_attach(self, payload):
+        """Compile human-reviewed C eBPF source with clang -target bpf, verify, and forward."""
+        if not payload.get("human_reviewed"):
+            self.send_json_error(400, "Human review confirmation is required before attach")
+            return
+        source = payload.get("source", "")
+        if not isinstance(source, str) or not source.strip():
+            self.send_json_error(400, "eBPF C source is required")
+            return
+        import base64
+        import subprocess
+        import tempfile
+        cli_path = Path(__file__).resolve().parent.parent / "cli" / "qnxbpf.py"
+        with tempfile.TemporaryDirectory() as tmpdir:
+            src_file = Path(tmpdir) / "probe.bpf.c"
+            obj_file = Path(tmpdir) / "probe.bpf.o"
+            src_file.write_text(source, encoding="utf-8")
+            comp = subprocess.run(
+                ["python3", str(cli_path), "compile", str(src_file), "-o", str(obj_file)],
+                capture_output=True, text=True, timeout=COMPILE_TIMEOUT_SECONDS,
+            )
+            if comp.returncode != 0:
+                self.send_json_error(422, (comp.stderr or comp.stdout or "compile failed").strip())
+                return
+            ver = subprocess.run(
+                ["python3", str(cli_path), "verify", str(obj_file)],
+                capture_output=True, text=True, timeout=COMPILE_TIMEOUT_SECONDS,
+            )
+            if ver.returncode != 0:
+                self.send_json_error(422, (ver.stdout or ver.stderr or "verifier rejected").strip())
+                return
+            elf_bytes = obj_file.read_bytes()
+        forwarded = json.dumps({
+            "action": "load_attach",
+            "name": str(payload.get("name", "studio_probe"))[:63],
+            "target_path": str(payload.get("target_path", "/dev/sensor0"))[:127],
+            "exec_mode": 1 if payload.get("exec_mode") == 1 else 0,
+            "is_elf": 1,
+            "code_b64": base64.b64encode(elf_bytes).decode("ascii"),
+        }).encode("utf-8")
+        self.forward_to_bridge(forwarded)
 
     def request_is_local(self):
         """Reject foreign Host headers, which stops DNS rebinding from a web page."""
@@ -93,7 +146,11 @@ class StudioHandler(BaseHTTPRequestHandler):
         return False
 
     def forward_to_bridge(self, body):
-        bridge = self.headers.get(BRIDGE_HEADER) or self.default_bridge
+        requested_bridge = self.headers.get(BRIDGE_HEADER)
+        if requested_bridge and requested_bridge != self.default_bridge and not self.allow_custom_bridge:
+            self.send_json_error(403, "Custom bridge header disabled; start server with --allow-custom-bridge")
+            return
+        bridge = requested_bridge or self.default_bridge
         if not is_valid_bridge_url(bridge):
             self.send_json_error(400, "Bridge URL must look like http://host:port")
             return
@@ -154,11 +211,17 @@ def main():
         default=os.environ.get("QNXBPF_BRIDGE_URL", "http://localhost:8765"),
         help="qnxbpf-bridge URL (default: $QNXBPF_BRIDGE_URL or http://localhost:8765)",
     )
+    parser.add_argument(
+        "--allow-custom-bridge",
+        action="store_true",
+        help="Allow X-QNXBPF-Bridge header to override --bridge (disabled by default to prevent SSRF)",
+    )
     args = parser.parse_args()
     if not is_valid_bridge_url(args.bridge):
         parser.error("--bridge must look like http://host:port")
 
     StudioHandler.default_bridge = args.bridge
+    StudioHandler.allow_custom_bridge = args.allow_custom_bridge
     server = ThreadingHTTPServer(("127.0.0.1", args.port), StudioHandler)
     print("QNX-BPF Studio: http://localhost:%d" % args.port, flush=True)
     print("Bridge:         %s" % args.bridge, flush=True)

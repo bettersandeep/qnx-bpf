@@ -56,7 +56,13 @@
 #define QNXBPF_OP_READ            1U
 #define QNXBPF_OP_WRITE           2U
 #define QNXBPF_OP_DEVCTL          3U
-#define QNXBPF_OP_IOSOCK          4U
+#define QNXBPF_OP_DEVCTL_REPLY    4U
+
+/* Canonical 8-byte sensor/actuator write frame shared by sensor_backend and BPF filters */
+typedef struct qnxbpf_sensor_frame {
+    uint32_t msg_id;
+    int32_t  value;
+} qnxbpf_sensor_frame_t;
 
 /* Allowlisted O(1) QNX eBPF helper function IDs */
 #define QNXBPF_HELPER_CLOCK_CYCLES  1U

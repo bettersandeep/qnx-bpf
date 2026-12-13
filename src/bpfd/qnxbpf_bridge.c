@@ -39,10 +39,9 @@
 #include "qnxbpf_abi.h"
 
 #define MAX_CONNECTIONS      16
-#define MAX_REQUEST_BYTES    8192U
+#define MAX_REQUEST_BYTES    24576U
 #define MAX_JSON_BYTES       (256U * 1024U)
 #define SOCKET_TIMEOUT_SEC   5
-#define STREAM_INTERVAL_NS   250000000L
 
 typedef struct bridge_config {
     const char *listen_address;
@@ -352,6 +351,10 @@ static void send_result(connection_t *connection, const char *status, int error,
     append_format(text, "{\"ok\":%s,\"errno\":%d,\"message\":", error == 0 ? "true" : "false",
                   error);
     append_json_string(text, message, strlen(message));
+    if (error != 0) {
+        append_format(text, ",\"error\":");
+        append_json_string(text, message, strlen(message));
+    }
     append_format(text, "}\n");
     send_json(connection, status);
 }
@@ -401,6 +404,9 @@ static bool read_request(int fd, request_t *request)
             return false;
         }
         ssize_t count = recv(fd, request->raw + received, MAX_REQUEST_BYTES - received, 0);
+        if (count == -1 && errno == EINTR) {
+            continue;
+        }
         if (count <= 0) {
             return false;
         }
@@ -419,13 +425,23 @@ static bool read_request(int fd, request_t *request)
 
     char length_text[16];
     copy_header(request->raw, "Content-Length", length_text, sizeof(length_text));
-    unsigned long body_length = strtoul(length_text, NULL, 10);
+    unsigned long body_length = 0;
+    if (length_text[0] != '\0') {
+        char *end = NULL;
+        body_length = strtoul(length_text, &end, 10);
+        if (end == length_text || *end != '\0') {
+            return false;
+        }
+    }
     size_t body_offset = (size_t)(body - request->raw);
     if (body_length > MAX_REQUEST_BYTES - body_offset) {
         return false;
     }
     while (received < body_offset + body_length) {
         ssize_t count = recv(fd, request->raw + received, body_offset + body_length - received, 0);
+        if (count == -1 && errno == EINTR) {
+            continue;
+        }
         if (count <= 0) {
             return false;
         }
@@ -475,35 +491,116 @@ static bool parse_json_string(const char *json, const char *key, char *value, si
     return true;
 }
 
+static bool is_json_delimiter(char ch)
+{
+    return ch == '\0' || ch == ',' || ch == '}' || ch == ']' || ch == ' ' || ch == '\t' ||
+           ch == '\r' || ch == '\n';
+}
+
 static bool parse_json_bool(const char *json, const char *key, bool *value)
 {
     const char *start = find_json_value(json, key);
     if (start == NULL) {
         return false;
     }
-    if (strncmp(start, "true", 4) == 0) {
+    if (strncmp(start, "true", 4) == 0 && is_json_delimiter(start[4])) {
         *value = true;
         return true;
     }
-    if (strncmp(start, "false", 5) == 0) {
+    if (strncmp(start, "false", 5) == 0 && is_json_delimiter(start[5])) {
+        *value = false;
+        return true;
+    }
+    if (start[0] == '1' && is_json_delimiter(start[1])) {
+        *value = true;
+        return true;
+    }
+    if (start[0] == '0' && is_json_delimiter(start[1])) {
         *value = false;
         return true;
     }
     return false;
 }
 
-static bool parse_prog_id(const char *json, uint32_t *prog_id)
+static bool parse_json_u32(const char *json, const char *key, uint32_t *out)
 {
-    const char *start = find_json_value(json, "prog_id");
+    const char *start = find_json_value(json, key);
     if (start == NULL || *start < '0' || *start > '9') {
         return false;
     }
-    unsigned long number = strtoul(start, NULL, 10);
-    if (number >= QNXBPF_MAX_PROGS) {
+    char *end = NULL;
+    unsigned long number = strtoul(start, &end, 10);
+    if (end == start || !is_json_delimiter(*end) || number > UINT32_MAX) {
         return false;
     }
-    *prog_id = (uint32_t)number;
+    *out = (uint32_t)number;
     return true;
+}
+
+static bool parse_prog_id(const char *json, uint32_t *prog_id)
+{
+    uint32_t number = 0;
+    if (!parse_json_u32(json, "prog_id", &number) || number >= QNXBPF_MAX_PROGS) {
+        return false;
+    }
+    *prog_id = number;
+    return true;
+}
+
+static int base64_value(unsigned char ch)
+{
+    if (ch >= 'A' && ch <= 'Z') {
+        return ch - 'A';
+    }
+    if (ch >= 'a' && ch <= 'z') {
+        return ch - 'a' + 26;
+    }
+    if (ch >= '0' && ch <= '9') {
+        return ch - '0' + 52;
+    }
+    if (ch == '+') {
+        return 62;
+    }
+    if (ch == '/') {
+        return 63;
+    }
+    return -1;
+}
+
+static bool decode_base64(const char *encoded, uint8_t *out, size_t max_out, size_t *out_len)
+{
+    size_t len = strlen(encoded);
+    if (len == 0 || (len % 4U) != 0) {
+        return false;
+    }
+    size_t written = 0;
+    for (size_t i = 0; i < len; i += 4U) {
+        int a = base64_value((unsigned char)encoded[i]);
+        int b = base64_value((unsigned char)encoded[i + 1U]);
+        int c = encoded[i + 2U] == '=' ? -2 : base64_value((unsigned char)encoded[i + 2U]);
+        int d = encoded[i + 3U] == '=' ? -2 : base64_value((unsigned char)encoded[i + 3U]);
+        if (a < 0 || b < 0 || c == -1 || d == -1 || (c == -2 && d != -2)) {
+            return false;
+        }
+        if (written >= max_out) {
+            return false;
+        }
+        out[written++] = (uint8_t)((a << 2) | (b >> 4));
+        if (c >= 0) {
+            if (written >= max_out) {
+                return false;
+            }
+            out[written++] = (uint8_t)(((b & 0x0F) << 4) | (c >> 2));
+        }
+        if (d >= 0) {
+            if (written >= max_out) {
+                return false;
+            }
+            out[written++] = (uint8_t)(((c & 0x03) << 6) | d);
+        }
+    }
+    *out_len = written;
+    return written > 0;
 }
 
 /* Returns 0 or an errno value, like all the control actions below. */
@@ -608,20 +705,95 @@ static int load_program_file(const char *body, uint32_t prog_id, char *report_me
     return error;
 }
 
-static int attach_program(uint32_t prog_id, bool attach)
+static int attach_program(uint32_t prog_id)
 {
     qnxbpf_attach_req_t request;
     memset(&request, 0, sizeof(request));
     request.prog_id = prog_id;
-    request.attach = attach ? 1U : 0U;
+    request.attach = 1U;
     snprintf(request.target_path, sizeof(request.target_path), "%s", QNXBPF_PUB_SENSOR_PATH);
     return send_daemon_command((uint32_t)DCMD_QNXBPF_ATTACH, &request, sizeof(request), NULL, 0);
+}
+
+static int detach_program(uint32_t prog_id)
+{
+    qnxbpf_attach_req_t request;
+    memset(&request, 0, sizeof(request));
+    request.prog_id = prog_id;
+    request.attach = 0U;
+    snprintf(request.target_path, sizeof(request.target_path), "%s", QNXBPF_PUB_SENSOR_PATH);
+    return send_daemon_command((uint32_t)DCMD_QNXBPF_ATTACH, &request, sizeof(request), NULL, 0);
+}
+
+static uint32_t pick_free_prog_id(void)
+{
+    const qnxbpf_shm_state_t *state = get_shared_state();
+    if (state == NULL) {
+        return 0U;
+    }
+    for (uint32_t i = 0; i < QNXBPF_MAX_PROGS; i++) {
+        if (state->progs[i].active == 0 && state->progs[i].insn_count == 0) {
+            return i;
+        }
+    }
+    return 0U;
+}
+
+static int load_and_attach_b64(const char *body, uint32_t prog_id, char *report_message,
+                               size_t report_size)
+{
+    static char b64_buf[16384];
+    if (!parse_json_string(body, "code_b64", b64_buf, sizeof(b64_buf))) {
+        return EINVAL;
+    }
+    qnxbpf_load_req_t *request = calloc(1, sizeof(*request));
+    if (request == NULL) {
+        return ENOMEM;
+    }
+    size_t decoded_len = 0;
+    if (!decode_base64(b64_buf, request->code, sizeof(request->code), &decoded_len)) {
+        free(request);
+        return EINVAL;
+    }
+    request->prog_id = prog_id;
+    request->code_len = (uint32_t)decoded_len;
+    uint32_t exec_mode = QNXBPF_MODE_INTERPRETER;
+    if (parse_json_u32(body, "exec_mode", &exec_mode) && exec_mode <= QNXBPF_MODE_JIT) {
+        request->exec_mode = exec_mode;
+    }
+    uint32_t is_elf = 1U;
+    if (parse_json_u32(body, "is_elf", &is_elf)) {
+        request->is_elf = is_elf != 0 ? 1U : 0U;
+    } else {
+        request->is_elf = 1U;
+    }
+    if (!parse_json_string(body, "name", request->name, sizeof(request->name))) {
+        snprintf(request->name, sizeof(request->name), "probe_%u", prog_id);
+    }
+    if (!parse_json_string(body, "target_path", request->target_path,
+                           sizeof(request->target_path))) {
+        snprintf(request->target_path, sizeof(request->target_path), "%s", QNXBPF_PUB_SENSOR_PATH);
+    }
+
+    int error = send_daemon_command((uint32_t)DCMD_QNXBPF_LOAD, request, sizeof(*request), request,
+                                    sizeof(*request));
+    if (error == 0 && request->report.passed == 0) {
+        request->report.error_msg[sizeof(request->report.error_msg) - 1U] = '\0';
+        snprintf(report_message, report_size, "%s", request->report.error_msg);
+        free(request);
+        return EINVAL;
+    }
+    free(request);
+    if (error != 0) {
+        return error;
+    }
+    return attach_program(prog_id);
 }
 
 static void handle_control(connection_t *connection)
 {
     const char *body = connection->request.body;
-    char action[16];
+    char action[24];
     char report_message[128] = "";
     bool enabled = false;
     uint32_t prog_id = 0;
@@ -635,10 +807,33 @@ static void handle_control(connection_t *connection)
         error = set_sporadic_isolation(enabled);
     } else if (strcmp(action, "stress") == 0 && has_enabled) {
         error = set_stress_probe(enabled);
+    } else if (strcmp(action, "config") == 0) {
+        bool sp_val = false;
+        bool st_val = false;
+        bool has_sp = parse_json_bool(body, "sporadic_enabled", &sp_val);
+        bool has_st = parse_json_bool(body, "stress_probe_active", &st_val);
+        if (!has_sp && !has_st) {
+            error = EINVAL;
+        } else {
+            error = 0;
+            if (has_sp) {
+                error = set_sporadic_isolation(sp_val);
+            }
+            if (error == 0 && has_st) {
+                error = set_stress_probe(st_val);
+            }
+        }
+    } else if (strcmp(action, "load_attach") == 0) {
+        if (!has_prog_id) {
+            prog_id = pick_free_prog_id();
+        }
+        error = load_and_attach_b64(body, prog_id, report_message, sizeof(report_message));
     } else if (strcmp(action, "load") == 0 && has_prog_id) {
         error = load_program_file(body, prog_id, report_message, sizeof(report_message));
     } else if (strcmp(action, "attach") == 0 && has_prog_id && has_enabled) {
-        error = attach_program(prog_id, enabled);
+        error = enabled ? attach_program(prog_id) : detach_program(prog_id);
+    } else if (strcmp(action, "detach") == 0 && has_prog_id) {
+        error = detach_program(prog_id);
     } else if (strcmp(action, "unload") == 0 && has_prog_id) {
         error = send_daemon_command((uint32_t)DCMD_QNXBPF_UNLOAD, &prog_id, sizeof(prog_id), NULL,
                                     0);
@@ -670,53 +865,6 @@ static void handle_state(connection_t *connection)
     send_json(connection, "200 OK");
 }
 
-/* Returns the sequence number of the newest event that is now in the text. */
-static uint64_t append_new_events(text_t *text, const qnxbpf_shm_state_t *state, uint64_t last_seq)
-{
-    uint64_t newest_seq = oldest_event_plus(state, QNXBPF_EVENT_RING_SIZE - 1U)->seq;
-    if (newest_seq < last_seq) {
-        last_seq = 0; /* the daemon restarted and its numbers began again */
-    }
-    for (uint32_t i = 0; i < QNXBPF_EVENT_RING_SIZE; i++) {
-        const qnxbpf_event_t *event = oldest_event_plus(state, i);
-        if (event->seq <= last_seq) {
-            continue;
-        }
-        append_format(text, "id: %" PRIu64 "\ndata: {\"type\":\"event\",", event->seq);
-        append_event_fields(text, event);
-        append_format(text, "}\n\n");
-    }
-    return newest_seq;
-}
-
-static void handle_event_stream(connection_t *connection)
-{
-    const qnxbpf_shm_state_t *state = get_shared_state();
-    if (state == NULL) {
-        send_result(connection, "503 Service Unavailable", EAGAIN, "telemetry is not available");
-        return;
-    }
-    if (!send_headers(connection, "200 OK", "text/event-stream", "")) {
-        return;
-    }
-
-    const struct timespec interval = { .tv_sec = 0, .tv_nsec = STREAM_INTERVAL_NS };
-    text_t *text = &connection->text;
-    uint64_t last_seq = 0;
-    bool is_connected = true;
-    while (is_connected) {
-        if (bpfd_shm_snapshot(state, &connection->snapshot)) {
-            reset_text(text);
-            last_seq = append_new_events(text, &connection->snapshot, last_seq);
-            append_format(text, "data: {\"type\":\"state\",");
-            append_state_fields(text, &connection->snapshot);
-            append_format(text, "}\n\n");
-            is_connected = !text->overflowed && send_all(connection->fd, text->data, text->length);
-        }
-        nanosleep(&interval, NULL);
-    }
-}
-
 static void handle_request(connection_t *connection)
 {
     const request_t *request = &connection->request;
@@ -732,8 +880,6 @@ static void handle_request(connection_t *connection)
     } else if (is_get && (strcmp(request->path, "/api/state") == 0 ||
                           strcmp(request->path, "/api/status") == 0)) {
         handle_state(connection);
-    } else if (is_get && strcmp(request->path, "/api/events") == 0) {
-        handle_event_stream(connection);
     } else if (is_post && strcmp(request->path, "/api/control") == 0) {
         /* CORS does not stop a "simple" cross-site POST, so refuse it here. */
         if (request->origin[0] != '\0' && !is_allowed_origin(request->origin)) {

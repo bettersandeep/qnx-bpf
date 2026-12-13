@@ -25,8 +25,6 @@
     HASH_4_ROUNDS(hash); HASH_4_ROUNDS(hash); HASH_4_ROUNDS(hash); HASH_4_ROUNDS(hash)
 #define HASH_64_ROUNDS(hash) \
     HASH_16_ROUNDS(hash); HASH_16_ROUNDS(hash); HASH_16_ROUNDS(hash); HASH_16_ROUNDS(hash)
-#define HASH_256_ROUNDS(hash) \
-    HASH_64_ROUNDS(hash); HASH_64_ROUNDS(hash); HASH_64_ROUNDS(hash); HASH_64_ROUNDS(hash)
 
 uint64_t stress_probe(struct qnxbpf_ctx *ctx)
 {

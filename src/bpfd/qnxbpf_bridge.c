@@ -677,6 +677,58 @@ static int set_stress_probe(bool enabled)
     return 0;
 }
 
+static int probe_mediated_read(char *detail, size_t detail_size)
+{
+    int fd = bpfd_dev_open(QNXBPF_PUB_SENSOR_PATH);
+    if (fd == -1) {
+        int err = errno;
+        snprintf(detail, detail_size, "open %s failed: %s", QNXBPF_PUB_SENSOR_PATH, strerror(err));
+        return err;
+    }
+    uint8_t sample[16];
+    size_t received = 0;
+    int err = bpfd_dev_read(fd, sample, sizeof(sample), &received);
+    close(fd);
+    if (err != 0) {
+        snprintf(detail, detail_size, "mediated read %s returned %s", QNXBPF_PUB_SENSOR_PATH,
+                 strerror(err));
+        return err;
+    }
+    snprintf(detail, detail_size, "mediated read %s returned %zu bytes", QNXBPF_PUB_SENSOR_PATH,
+             received);
+    return 0;
+}
+
+static int probe_direct_access(char *detail, size_t detail_size)
+{
+    int fd = bpfd_dev_open(QNXBPF_PRIV_SENSOR_PATH);
+    if (fd == -1) {
+        int err = errno;
+        if (err == EPERM || err == EACCES) {
+            qnxbpf_shm_state_t *state = get_shared_state();
+            if (state != NULL && shared_state_is_writable) {
+                pthread_rwlock_wrlock(&shm_local_lock);
+                uint64_t held = bpfd_shm_write_lock(state);
+                state->secpol_eperm_count++;
+                bpfd_shm_append_event(state, (uint32_t)getpid(), QNXBPF_ACTION_SECPOL_EPERM, 0U,
+                                      err, "direct open /dev/priv/sensor0 denied by secpol");
+                bpfd_shm_write_unlock(state, held);
+                pthread_rwlock_unlock(&shm_local_lock);
+            }
+            snprintf(detail, detail_size, "direct open %s denied (%s)", QNXBPF_PRIV_SENSOR_PATH,
+                     strerror(err));
+            return 0;
+        }
+        snprintf(detail, detail_size, "direct open %s failed: %s", QNXBPF_PRIV_SENSOR_PATH,
+                 strerror(err));
+        return err;
+    }
+    close(fd);
+    snprintf(detail, detail_size, "direct open %s succeeded (secpol not enforced in this session)",
+             QNXBPF_PRIV_SENSOR_PATH);
+    return 0;
+}
+
 static int read_program_file(const char *file_name, qnxbpf_load_req_t *request)
 {
     /* Only a plain name: a path could make the bridge read any file. */
@@ -940,10 +992,15 @@ static void handle_control(connection_t *connection)
         error = send_daemon_command((uint32_t)DCMD_QNXBPF_UNLOAD, &prog_id, sizeof(prog_id), NULL,
                                     0);
         reply_prog_id = (error == 0);
+    } else if (strcmp(action, "probe_read") == 0) {
+        error = probe_mediated_read(report_message, sizeof(report_message));
+    } else if (strcmp(action, "probe_direct") == 0) {
+        error = probe_direct_access(report_message, sizeof(report_message));
     }
 
     if (error == 0) {
-        send_result_with_prog(connection, "200 OK", 0, "done", reply_prog_id, prog_id);
+        const char *ok_msg = report_message[0] != '\0' ? report_message : "done";
+        send_result_with_prog(connection, "200 OK", 0, ok_msg, reply_prog_id, prog_id);
     } else if (report_message[0] != '\0') {
         send_result(connection, "422 Unprocessable Content", error, report_message);
     } else {

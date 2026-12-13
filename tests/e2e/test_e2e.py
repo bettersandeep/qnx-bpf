@@ -375,6 +375,15 @@ class RealEndToEndTest(unittest.TestCase):
         code_trav, _ = http_json(f"{self.studio_url}/api/../etc/passwd")
         self.assertIn(code_trav, (400, 404))
 
+        # Live topology probe buttons work against the real bridge.
+        code_r, body_r = http_json(f"{self.studio_url}/api/control", payload={"action": "probe_read"})
+        self.assertEqual(code_r, 200, body_r)
+        self.assertIn("mediated read", body_r.get("message", ""))
+
+        code_d, body_d = http_json(f"{self.studio_url}/api/control", payload={"action": "probe_direct"})
+        self.assertEqual(code_d, 200, body_d)
+        self.assertIn("direct open", body_d.get("message", ""))
+
         # Bridge must remain healthy after fuzzing.
         code_ok, state = http_json(f"{self.bridge_url}/api/state")
         self.assertEqual(code_ok, 200, state)

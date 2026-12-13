@@ -1037,7 +1037,7 @@ def run_feature(args):
             target = state.get("target") or {}
             rt = state.get("rt") or {}
             lines.append(f"  target_os:      {target.get('os', 'unknown')} {target.get('release', '')}".rstrip())
-            lines.append(f"  target_arch:    {target.get('machine', 'unknown')}")
+            lines.append(f"  target_arch:    {target.get('arch') or target.get('machine', 'unknown')}")
             lines.append(f"  cycles_per_sec: {state.get('cycles_per_sec', 0)}")
             lines.append(f"  sporadic_on:    {bool(rt.get('sporadic_enabled', 0))}")
         except (ValueError, OSError, http.client.HTTPException) as error:

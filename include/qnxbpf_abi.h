@@ -47,6 +47,7 @@
 #define QNXBPF_ACTION_DROP        1U
 #define QNXBPF_ACTION_MODIFY      2U
 #define QNXBPF_ACTION_INJECT_ERR  3U
+#define QNXBPF_ACTION_SECPOL_EPERM 99U
 
 /* Execution modes */
 #define QNXBPF_MODE_INTERPRETER   0U /* W^X safe, no PROT_WRITE|PROT_EXEC */

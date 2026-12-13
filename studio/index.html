@@ -1680,13 +1680,29 @@ for (const node of document.querySelectorAll(".node")) {
 }
 byId("bridgeInput").value = connection.url;
 byId("bridgeForm").addEventListener("submit", connectToBridge);
-byId("sendMediated").addEventListener("click", () => {
-  addPreviewPass();
-  renderEvents(preview);
+byId("sendMediated").addEventListener("click", async () => {
+  if (connection.source === "preview") {
+    addPreviewPass();
+    renderEvents(preview);
+    return;
+  }
+  try {
+    showStatus("controlStatus", await sendControl({ action: "probe_read" }), false);
+  } catch (error) {
+    showStatus("controlStatus", error.message, true);
+  }
 });
-byId("sendDirect").addEventListener("click", () => {
-  addPreviewEperm();
-  renderEvents(preview);
+byId("sendDirect").addEventListener("click", async () => {
+  if (connection.source === "preview") {
+    addPreviewEperm();
+    renderEvents(preview);
+    return;
+  }
+  try {
+    showStatus("controlStatus", await sendControl({ action: "probe_direct" }), false);
+  } catch (error) {
+    showStatus("controlStatus", error.message, true);
+  }
 });
 byId("sporadicSwitch").addEventListener("click", () => toggleControl("sporadic_enabled"));
 byId("stressSwitch").addEventListener("click", () => toggleControl("stress_probe_active"));

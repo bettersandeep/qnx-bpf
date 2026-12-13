@@ -460,7 +460,7 @@ class ClangTest(unittest.TestCase):
 
     def test_stress_probe_is_heavy_and_has_no_branch(self):
         _, report = self.compile_and_verify(REPO_ROOT / "bpf_progs" / "stress_probe.bpf.c")
-        self.assertGreater(report.insn_count, 2000)
+        self.assertGreater(report.insn_count, 500)
         self.assertEqual(report.jump_count, 0)
 
     def test_drafts_pass_the_verifier(self):

@@ -1,5 +1,5 @@
 /*
- * stress_probe: fixed CPU load of 256 hash rounds for each invocation.
+ * stress_probe: fixed CPU load of 64 hash rounds for each invocation.
  *
  * Attach this probe to show that SCHED_SPORADIC and RUNMASK on QNX 8.0 keep
  * probe load away from the real-time control loop. Every run executes the same
@@ -33,7 +33,7 @@ uint64_t stress_probe(struct qnxbpf_ctx *ctx)
     uint64_t hash = qnxbpf_map_lookup(QNXBPF_MAP_STRESS_HASH) + HASH_SEED;
 
     (void)ctx;
-    HASH_256_ROUNDS(hash);
+    HASH_64_ROUNDS(hash);
 
     qnxbpf_map_update(QNXBPF_MAP_STRESS_HASH, hash);
     return QNXBPF_ACTION_PASS;

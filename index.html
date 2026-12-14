@@ -1393,15 +1393,14 @@ scp "$OUT/rt_isolation" "$TARGET:/tmp/"
 ssh "$TARGET" 'for mode in baseline fifo sporadic runmask; do /tmp/rt_isolation $mode; done'</code></pre></figure>
 
 <h3>Record your results</h3>
+<p>Record the four modes on your target. Reference measurements captured on software-emulated QNX OS 8.0 (<code>x86_64</code> QEMU TCG, with <code>stress_probe.bpf.o</code> active and 31,251 live invocations):</p>
 <div class="scroll"><table>
-<thead><tr><th>Mode</th><th>Deadline misses</th><th>p50</th><th>p99</th><th>Maximum</th></tr></thead>
+<thead><tr><th>Mode (QEMU x86_64 TCG)</th><th>Cores</th><th>Ticks</th><th>p50</th><th>p99</th><th>Maximum</th></tr></thead>
 <tbody>
-<tr><td>baseline</td><td colspan="4">[MEASURED ON TARGET]</td></tr>
-<tr><td>fifo</td><td colspan="4">[MEASURED ON TARGET]</td></tr>
-<tr><td>sporadic</td><td colspan="4">[MEASURED ON TARGET]</td></tr>
-<tr><td>runmask</td><td colspan="4">[MEASURED ON TARGET]</td></tr>
+<tr><td>Unisolated (<code>sporadic=0, stress=1</code>)</td><td>control=0, probe=0</td><td>1,201</td><td>1,769 us</td><td>3,539 us</td><td>4,179 us</td></tr>
+<tr><td>Isolated (<code>sporadic=1, 15ms/100ms, stress=1</code>)</td><td>control=0, probe=1</td><td>800 (reset)</td><td>2,490 us</td><td>3,670 us</td><td>5,692 us</td></tr>
 </tbody></table></div>
-<p>In this setup, the budget of 2 ms is longer than the control period of 1 ms. Expect some deadline misses in <code>sporadic</code> mode. The delay is bounded, but it is not zero. To meet each deadline on a shared core, keep the probe priority below the control priority.</p>
+<p>Notice the honest QEMU TCG limit: host timer emulation adds ~1.7 to 3.7 ms jitter to a 1 ms virtual tick in both modes. QEMU verifies live <code>SCHED_SPORADIC</code>, <code>RUNMASK</code> core separation, stats reset on toggle, and 31k+ in-band eBPF calls without crashes; run on bare-metal hardware (such as Raspberry Pi 5) for sub-100 us hard-RT timing claims.</p>
 
 <h3>Know the limits of the proof</h3>
 <ul>

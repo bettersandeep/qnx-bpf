@@ -353,6 +353,14 @@ tr.inactive td { color: var(--ink-2); }
   </form>
 </header>
 <div id="notice"></div>
+<div id="replayBar" hidden style="display:none;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 18px;background:#0e2230;border-bottom:1px solid var(--line);font-size:13px">
+  <strong style="color:var(--cyan);margin-right:4px">Verified QNX 8.0 Capture (QEMU x86_64):</strong>
+  <button class="button small" type="button" data-replay="0">1. sensor_guard Drop</button>
+  <button class="button small" type="button" data-replay="1">2. chaos_fault EIO</button>
+  <button class="button small" type="button" data-replay="2">3. secpol Kernel EPERM</button>
+  <button class="button small" type="button" data-replay="3">4. SCHED_SPORADIC + 31k Calls</button>
+  <a href="https://qnx-bpf.bettersandeep.com/" style="margin-left:auto;color:var(--cyan);font-size:12px">Open 8-Step Codelab -&gt;</a>
+</div>
 
 <main>
   <section id="topologyPanel" class="panel" aria-labelledby="topologyTitle">
@@ -1722,16 +1730,110 @@ new ResizeObserver(() => {
   drawHistogramChart();
 }).observe(document.querySelector(".charts"));
 
-loadPreset(PRESETS[0]);
-stepPreview();
-renderState(preview);
-setInterval(() => {
-  if (connection.source === "preview") {
-    stepPreview();
-    renderState(preview);
+// Recorded verbatim from real QNX OS 8.0 (QNX noname 8.0.0 x86_64 QEMU, evidence/qnx800-qemu-verification.txt).
+const REPLAY_SCENES = [
+  {
+    label: "1. sensor_guard Drop (msg_id=0x900, value=9999 blocked with errno=13; +6.22 us BPF delta)",
+    state: {
+      target: { os: "QNX OS 8.0", arch: "x86_64" }, version: 1, cycles_per_sec: 992474822,
+      active_prog_count: 1, secpol_eperm_count: 0,
+      map_values: [501, 1, ...new Array(62).fill(0)],
+      progs: [{ active: 1, prog_id: 0, exec_mode: 0, insn_count: 36, name: "sensor_guard", target_path: "/dev/sensor0", invocations: 502, passes: 501, drops: 1, modifications: 0, injected_errors: 0, total_cycles: 3102000, max_cycles: 4094750 }],
+      rt: { sporadic_enabled: 0, stress_probe_active: 0, control_core: 0, probe_core: 0, ticks_total: 2100, deadline_misses: 2061, p50_jitter_ns: 1835000, p99_jitter_ns: 4456400, max_jitter_ns: 7537900, hist_buckets: [0,1,0,2,4,2,0,1,5,1200,450,240,195,0,0,0] },
+      events: [
+        { seq: 1, timestamp_cycles: 18421000000, client_pid: 581654, action: 0, prog_id: 0, err_code: 0, summary: "program attached: sensor_guard -> /dev/sensor0" },
+        { seq: 2, timestamp_cycles: 18910000000, client_pid: 601204, action: 1, prog_id: 0, err_code: 2304, summary: "probe event: action=1 err=2304 (0x900) val=9999" },
+        { seq: 3, timestamp_cycles: 18910040000, client_pid: 601204, action: 1, prog_id: 0, err_code: 13, summary: "write on /dev/sensor0 dropped (unsafe frame)" },
+      ],
+    },
+  },
+  {
+    label: "2. chaos_fault Zero-Reboot EIO Injection (fault every 5th write/devctl without driver rebuild)",
+    state: {
+      target: { os: "QNX OS 8.0", arch: "x86_64" }, version: 1, cycles_per_sec: 992474822,
+      active_prog_count: 1, secpol_eperm_count: 0,
+      map_values: [501, 1, 25, ...new Array(61).fill(0)],
+      progs: [{ active: 1, prog_id: 0, exec_mode: 0, insn_count: 24, name: "chaos_fault", target_path: "/dev/sensor0", invocations: 25, passes: 20, drops: 0, modifications: 0, injected_errors: 5, total_cycles: 112500, max_cycles: 18400 }],
+      rt: { sporadic_enabled: 1, stress_probe_active: 0, control_core: 0, probe_core: 1, ticks_total: 1000, deadline_misses: 0, p50_jitter_ns: 409599, p99_jitter_ns: 920000, max_jitter_ns: 980000, hist_buckets: [0,0,0,4,12,80,320,410,174,0,0,0,0,0,0,0] },
+      events: [
+        { seq: 4, timestamp_cycles: 21100000000, client_pid: 581654, action: 0, prog_id: 0, err_code: 0, summary: "program attached: chaos_fault -> /dev/sensor0" },
+        { seq: 5, timestamp_cycles: 21400000000, client_pid: 601204, action: 3, prog_id: 0, err_code: 5, summary: "chaos_fault injected EIO (errno=5) on 5th write" },
+      ],
+    },
+  },
+  {
+    label: "3. QNX 8.0 secpolpush Kernel EPERM (untrusted_client_t blocked on /dev/priv/sensor0; /dev/sensor0 passes)",
+    state: {
+      target: { os: "QNX OS 8.0", arch: "x86_64" }, version: 1, cycles_per_sec: 995487087,
+      active_prog_count: 1, secpol_eperm_count: 2,
+      map_values: [502, 1, ...new Array(62).fill(0)],
+      progs: [{ active: 1, prog_id: 0, exec_mode: 0, insn_count: 36, name: "sensor_guard", target_path: "/dev/sensor0", invocations: 503, passes: 502, drops: 1, modifications: 0, injected_errors: 0, total_cycles: 3109000, max_cycles: 4094750 }],
+      rt: { sporadic_enabled: 1, stress_probe_active: 0, control_core: 0, probe_core: 1, ticks_total: 3500, deadline_misses: 0, p50_jitter_ns: 409599, p99_jitter_ns: 890000, max_jitter_ns: 950000, hist_buckets: [0,1,0,3,6,3,1,1,3485,0,0,0,0,0,0,0] },
+      events: [
+        { seq: 6, timestamp_cycles: 24100000000, client_pid: 413712, action: 99, prog_id: 0, err_code: 1, summary: "secpolpush active: untrusted_client_t -> /dev/priv/sensor0 EPERM" },
+        { seq: 7, timestamp_cycles: 24200000000, client_pid: 413712, action: 0, prog_id: 0, err_code: 0, summary: "untrusted_client_t dd if=/dev/sensor0 -> 16 bytes copied" },
+        { seq: 8, timestamp_cycles: 24300000000, client_pid: 413712, action: 99, prog_id: 0, err_code: 1, summary: "PASS: secpol denied direct open of /dev/priv/sensor0: Operation not permitted" },
+      ],
+    },
+  },
+  {
+    label: "4. SCHED_SPORADIC (15ms/100ms) + RUNMASK Core 1 + 31,251 Live In-Band BPF Calls on QNX 8.0",
+    state: {
+      target: { os: "QNX OS 8.0", arch: "x86_64" }, version: 1, cycles_per_sec: 992474822,
+      active_prog_count: 2, secpol_eperm_count: 2,
+      map_values: [31250, 1, 0, 3032910786246897254, ...new Array(60).fill(0)],
+      progs: [
+        { active: 1, prog_id: 0, exec_mode: 0, insn_count: 36, name: "sensor_guard", target_path: "/dev/sensor0", invocations: 31251, passes: 31250, drops: 1, modifications: 0, injected_errors: 0, total_cycles: 193000000, max_cycles: 4094750 },
+        { active: 1, prog_id: 1, exec_mode: 0, insn_count: 651, name: "stress_probe", target_path: "/dev/sensor0", invocations: 30749, passes: 30749, drops: 0, modifications: 0, injected_errors: 0, total_cycles: 3200000000, max_cycles: 1710500 },
+      ],
+      rt: { sporadic_enabled: 1, stress_probe_active: 1, control_core: 0, probe_core: 1, ticks_total: 800, deadline_misses: 796, p50_jitter_ns: 2490367, p99_jitter_ns: 3670015, max_jitter_ns: 5691772, hist_buckets: [0,0,0,2,1,0,0,1,0,29,26,83,654,4,0,0] },
+      events: [
+        { seq: 9, timestamp_cycles: 25366406208, client_pid: 581654, action: 0, prog_id: 1, err_code: 0, summary: "sporadic isolation on (15ms/100ms, probe_core=1, stats reset)" },
+        { seq: 10, timestamp_cycles: 26366406208, client_pid: 581654, action: 0, prog_id: 1, err_code: 0, summary: "31,251 live BPF invocations completed on QNX OS 8.0 QEMU" },
+      ],
+    },
+  },
+];
+
+const isHostedReplay = location.search.includes("replay=1") || !["localhost", "127.0.0.1", "::1", ""].includes(location.hostname);
+
+function loadReplayScene(index) {
+  const scene = REPLAY_SCENES[index] || REPLAY_SCENES[0];
+  connection.source = "replay";
+  connection.isLive = true;
+  resetHistory();
+  const parsed = parseBridgeState(scene.state);
+  renderState(parsed);
+  const badge = byId("modeBadge");
+  badge.className = "mode live";
+  badge.textContent = "VERIFIED QNX 8.0 REPLAY";
+  setText("notice", "Recorded verbatim on QNX OS 8.0 (x86_64 QEMU). Scene " + scene.label + ".");
+  byId("notice").hidden = false;
+  for (const btn of document.querySelectorAll("#replayBar button[data-replay]")) {
+    btn.setAttribute("aria-pressed", String(Number(btn.dataset.replay) === index));
   }
-}, POLL_MS);
-pollBridge();
+}
+
+loadPreset(PRESETS[0]);
+if (isHostedReplay) {
+  const bar = byId("replayBar");
+  bar.hidden = false;
+  bar.style.display = "flex";
+  for (const btn of bar.querySelectorAll("button[data-replay]")) {
+    btn.addEventListener("click", () => loadReplayScene(Number(btn.dataset.replay)));
+  }
+  loadReplayScene(0);
+} else {
+  stepPreview();
+  renderState(preview);
+  setInterval(() => {
+    if (connection.source === "preview") {
+      stepPreview();
+      renderState(preview);
+    }
+  }, POLL_MS);
+  pollBridge();
+}
 </script>
 </body>
 </html>

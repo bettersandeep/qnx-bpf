@@ -60,11 +60,12 @@ static qnxbpf_shm_state_t *shared_state;
 /*
  * Slot number = prog_id. The lock is also held while a program runs, so unload
  * cannot free a program in use.
- * ponytail: one lock for all programs, so probes run one at a time. Use
- * per-program reference counts if probe throughput becomes a limit.
  */
 static program_t programs[QNXBPF_MAX_PROGS];
 static pthread_mutex_t programs_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static char public_device_path[QNXBPF_MAX_PATH] = QNXBPF_PUB_SENSOR_PATH;
+static char private_device_path[QNXBPF_MAX_PATH] = QNXBPF_PRIV_SENSOR_PATH;
 
 static int backend_fd = -1;
 static pthread_mutex_t backend_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -140,8 +141,8 @@ static void record_execution(uint32_t prog_id, const qnxbpf_ctx_t *ctx, uint64_t
     /* A PASS is only counted. Logging it would push real events out of the ring. */
     if (action != QNXBPF_ACTION_PASS) {
         char summary[sizeof(((qnxbpf_event_t *)0)->summary)];
-        snprintf(summary, sizeof(summary), "%s on %s %s", describe_operation(ctx->op),
-                 QNXBPF_PUB_SENSOR_PATH, describe_action(action));
+        snprintf(summary, sizeof(summary), "%s on %.48s %s", describe_operation(ctx->op),
+                 public_device_path, describe_action(action));
         uint32_t logged_action = action <= QNXBPF_ACTION_INJECT_ERR ? (uint32_t)action
                                                                    : QNXBPF_ACTION_DROP;
         bpfd_shm_append_event(shared_state, ctx->client_pid, logged_action, prog_id, error,
@@ -215,10 +216,10 @@ static int open_backend_if_needed(void)
     if (backend_fd != -1) {
         return 0;
     }
-    backend_fd = bpfd_dev_open(QNXBPF_PRIV_SENSOR_PATH);
+    backend_fd = bpfd_dev_open(private_device_path);
     if (backend_fd == -1) {
         int error = errno;
-        fprintf(stderr, "qnx-bpfd: cannot open %s: %s\n", QNXBPF_PRIV_SENSOR_PATH,
+        fprintf(stderr, "qnx-bpfd: cannot open %s: %s\n", private_device_path,
                 strerror(error));
         return EIO;
     }
@@ -523,7 +524,7 @@ static int attach_program(const qnxbpf_attach_req_t *request, uint32_t client_pi
         !is_terminated(request->target_path, sizeof(request->target_path))) {
         return EINVAL;
     }
-    if (request->attach != 0 && strcmp(request->target_path, QNXBPF_PUB_SENSOR_PATH) != 0) {
+    if (request->attach != 0 && strcmp(request->target_path, public_device_path) != 0) {
         return ENOENT;
     }
 
@@ -876,7 +877,7 @@ static void serve_devices(void)
     dispatch_t *sensor_dispatch = create_dispatch(_NTO_CHF_FIXED_PRIORITY);
     atomic_store(&probe_run_mask, all_cores_mask());
 
-    mount_device(sensor_dispatch, QNXBPF_PUB_SENSOR_PATH, &sensor_connect, &sensor_io,
+    mount_device(sensor_dispatch, public_device_path, &sensor_connect, &sensor_io,
                  &sensor_attr);
     for (uint32_t i = 0; i < PROBE_WORKER_COUNT; i++) {
         errno = pthread_create(&probe_workers[i], NULL, run_probe_worker, sensor_dispatch);
@@ -887,7 +888,8 @@ static void serve_devices(void)
 
     /* Mount the control device last: CONFIG needs the workers to exist. */
     mount_device(control_dispatch, QNXBPF_DEV_PATH, &control_connect, &control_io, &control_attr);
-    printf("qnx-bpfd: serving %s and %s\n", QNXBPF_DEV_PATH, QNXBPF_PUB_SENSOR_PATH);
+    printf("qnx-bpfd: serving %s and %s (backend %s)\n", QNXBPF_DEV_PATH, public_device_path,
+           private_device_path);
     fflush(stdout);
     serve_dispatch(control_dispatch);
 }
@@ -955,17 +957,36 @@ static void serve_devices(void)
         fprintf(stderr, "qnx-bpfd: cannot start control thread: %s\n", strerror(error));
         exit(EXIT_FAILURE);
     }
-    printf("qnx-bpfd: HOST SIMULATION of %s and %s (no secpol, no real-time scheduling)\n",
-           QNXBPF_DEV_PATH, QNXBPF_PUB_SENSOR_PATH);
+    printf("qnx-bpfd: HOST SIMULATION of %s and %s (backend %s; no secpol, no real-time scheduling)\n",
+           QNXBPF_DEV_PATH, public_device_path, private_device_path);
     fflush(stdout);
-    error = bpfd_sim_serve(QNXBPF_PUB_SENSOR_PATH, handle_sim_sensor);
-    fprintf(stderr, "qnx-bpfd: cannot serve %s: %s\n", QNXBPF_PUB_SENSOR_PATH, strerror(error));
+    error = bpfd_sim_serve(public_device_path, handle_sim_sensor);
+    fprintf(stderr, "qnx-bpfd: cannot serve %s: %s\n", public_device_path, strerror(error));
 }
 
 #endif
 
-int main(void)
+int main(int argc, char **argv)
 {
+    int opt;
+    while ((opt = getopt(argc, argv, "p:b:")) != -1) {
+        if (opt == 'p') {
+            if (optarg[0] != '/' || strlen(optarg) >= sizeof(public_device_path)) {
+                fprintf(stderr, "qnx-bpfd: invalid public path %s\n", optarg);
+                return EXIT_FAILURE;
+            }
+            snprintf(public_device_path, sizeof(public_device_path), "%s", optarg);
+        } else if (opt == 'b') {
+            if (optarg[0] != '/' || strlen(optarg) >= sizeof(private_device_path)) {
+                fprintf(stderr, "qnx-bpfd: invalid backend path %s\n", optarg);
+                return EXIT_FAILURE;
+            }
+            snprintf(private_device_path, sizeof(private_device_path), "%s", optarg);
+        } else {
+            fprintf(stderr, "usage: %s [-p public-path] [-b private-backend-path]\n", argv[0]);
+            return EXIT_FAILURE;
+        }
+    }
     pthread_mutexattr_t lock_attr;
     if (pthread_mutexattr_init(&lock_attr) == 0) {
         (void)pthread_mutexattr_setprotocol(&lock_attr, PTHREAD_PRIO_INHERIT);

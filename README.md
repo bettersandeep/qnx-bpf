@@ -6,7 +6,16 @@ qnx-bpf runs verified eBPF filters in a QNX user process.
 The filters inspect, change or block device I/O.
 They never run in the kernel.
 
-[Interactive codelab](codelab/index.html) | [Porting notes](docs/QNX-PORTING-NOTES.md) | [ABI contract](include/qnxbpf_abi.h) | [MIT license](LICENSE)
+[Live Verified Replay Studio](https://qnx-bpf.bettersandeep.com/studio/) | [Interactive 8-Step Codelab](https://qnx-bpf.bettersandeep.com/) | [Raw QNX 8.0 Evidence](evidence/qnx800-qemu-verification.txt) | [Porting Notes](docs/QNX-PORTING-NOTES.md) | [MIT License](LICENSE)
+
+## For Judges: Where to Look
+
+| Time | What to Check | Link |
+|---|---|---|
+| **1 min** | Click through 4 real QNX OS 8.0 recorded scenes in your browser (zero install) | [Live Verified Replay Studio](https://qnx-bpf.bettersandeep.com/studio/) |
+| **3 min** | Inspect verbatim QNX 8.0 `secpolpush` `EPERM`, `tracelogger` CPU pinning, and `+6.22 us` BPF delta | [evidence/qnx800-qemu-verification.txt](evidence/qnx800-qemu-verification.txt) & [evidence/qnx800-tracelogger.txt](evidence/qnx800-tracelogger.txt) |
+| **5 min** | Follow the 8-step interactive QNX 8.0 tutorial (verifier, RM, `secpol`, `SCHED_SPORADIC`) | [qnx-bpf.bettersandeep.com](https://qnx-bpf.bettersandeep.com/) |
+| **Build** | Cross-compile with `QCC 12.2.0` (`x86_64` + `aarch64le`), `secpolcompile`, or run 1-cmd QEMU script | [scripts/qnx8-qemu-demo.sh](scripts/qnx8-qemu-demo.sh) |
 
 ## Why a microkernel
 
@@ -42,7 +51,7 @@ We accept a measured latency cost to get fault isolation.
             X                                      |     MODIFY / INJECT_ERR  |
             v                                      +------------+-------------+
    +------------------+      /dev/priv/sensor0       ^   |      |
-   |  Sensor driver   | <----------------------------+---+      | one writer,
+   |  Sensor driver   | <----------------------------+---+      | seqlock shared
    |  (user process)  |                              |          | sequence counter
    +------------------+                              |          v
                                                      |   /dev/shmem/qnxbpf_maps

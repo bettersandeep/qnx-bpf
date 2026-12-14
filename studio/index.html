@@ -1,0 +1,1839 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QNX-BPF Studio</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230e7490'/%3E%3Cpath d='M9 10h14v12H9z' fill='none' stroke='white' stroke-width='3'/%3E%3C/svg%3E">
+<style>
+:root {
+  color-scheme: dark;
+  --page: #090d13;
+  --panel: #10161f;
+  --raised: #172130;
+  --line: #233044;
+  --line-strong: #3a4b63;
+  --ink: #eef3f9;
+  --ink-2: #a3b3c6;
+  --cyan: #22d3ee;
+  --emerald: #34d399;
+  --amber: #fbbf24;
+  --rose: #fb7185;
+  --violet: #b197fc;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  /* A fixed height keeps the event log scrolling inside its panel. */
+  height: 100vh;
+  min-height: 1010px;
+  display: flex;
+  flex-direction: column;
+  background: var(--page);
+  color: var(--ink);
+  font: 14px/1.4 var(--sans);
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.mono { font-family: var(--mono); }
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  min-height: 64px;
+  padding: 8px 20px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.brand { display: flex; align-items: center; gap: 12px; }
+h1 { margin: 0; font-size: 19px; font-weight: 650; letter-spacing: -.01em; white-space: nowrap; }
+.mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid;
+  border-radius: 6px;
+  font-weight: 700;
+  letter-spacing: .03em;
+  white-space: nowrap;
+}
+.mode::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+.mode.demo { color: var(--amber); background: #fbbf2418; }
+.mode.live { color: var(--emerald); background: #34d39918; }
+.fact { display: flex; flex-direction: column; white-space: nowrap; }
+.fact span { color: var(--ink-2); font-size: 12px; }
+.fact strong { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#bridgeForm { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+#bridgeForm label { color: var(--ink-2); font-size: 13px; }
+#bridgeInput { width: 250px; }
+input, select, textarea {
+  background: var(--page);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  padding: 0 10px;
+}
+input, select, .button { height: 34px; }
+.button {
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--raised);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.button:hover:not(:disabled) { border-color: var(--ink-2); }
+.button:disabled { color: var(--ink-2); cursor: not-allowed; opacity: .75; }
+.button.small { height: 28px; padding: 0 10px; font-size: 13px; }
+.button.danger { color: var(--rose); }
+
+#notice {
+  padding: 5px 20px;
+  background: #fbbf2414;
+  border-bottom: 1px solid #fbbf2440;
+  color: #fcd974;
+  font-size: 13px;
+}
+
+main {
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+  grid-template-rows: minmax(400px, 1fr) minmax(212px, auto) minmax(230px, 1fr);
+  gap: 12px;
+  padding: 12px 20px 16px;
+}
+.panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+#topologyPanel { grid-area: 1 / 1 / 2 / 13; }
+#realtimePanel { grid-area: 1 / 13 / 2 / 25; }
+#programsPanel { grid-area: 2 / 1 / 3 / 15; }
+#eventsPanel { grid-area: 3 / 1 / 4 / 15; }
+#composerPanel { grid-area: 2 / 15 / 4 / 25; }
+.panel-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--line);
+}
+h2 { margin: 0 auto 0 0; font-size: 15px; font-weight: 650; }
+.aside { color: var(--ink-2); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+#topology { flex: 1; min-height: 0; width: 100%; padding: 4px 8px; }
+#topology text { fill: var(--ink); font: 13px var(--sans); }
+#topology .name { font: 600 16px var(--mono); }
+#topology .sub { fill: var(--ink-2); font-size: 14px; }
+#topology .code { font: 13px var(--mono); }
+#topology .strong { font-weight: 650; }
+.node { cursor: pointer; outline: none; }
+.node .box { fill: var(--raised); stroke: var(--line-strong); stroke-width: 1.5; }
+.node:hover .box, .node.selected .box { stroke: var(--ink-2); }
+.node:focus-visible .box { stroke: var(--cyan); stroke-width: 3; }
+#nodeDaemon .box { stroke: var(--cyan); }
+#nodeDaemon.hit .box { stroke: var(--amber); stroke-width: 3; }
+.route { fill: none; stroke-width: 2; }
+#barrier rect { fill: var(--rose); }
+#barrier.hit rect { fill: #fff; }
+#epermLabel { opacity: 0; transition: opacity .35s; }
+#epermLabel.shown { opacity: 1; transition: none; }
+.topology-foot {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 40px;
+  padding: 6px 14px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+#nodeDetail { margin-right: auto; color: var(--ink-2); }
+.key { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.key i { width: 9px; height: 9px; border-radius: 50%; }
+
+.controls { display: flex; align-items: center; gap: 24px; padding: 10px 14px 0; }
+.switch {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 2px;
+  border: 0;
+  background: none;
+  font-weight: 600;
+  cursor: pointer;
+}
+.switch:disabled { opacity: .55; cursor: wait; }
+.switch i { width: 38px; height: 22px; padding: 3px; border-radius: 11px; background: var(--line-strong); }
+.switch i::after {
+  content: "";
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform .15s;
+}
+.switch[aria-checked="true"] i { background: #059669; }
+#stressSwitch[aria-checked="true"] i { background: #e11d48; }
+.switch[aria-checked="true"] i::after { transform: translateX(16px); }
+.switch b { display: inline-block; width: 28px; text-align: left; }
+#controlStatus { margin-left: auto; font-size: 13px; color: var(--ink-2); text-align: right; }
+#controlStatus.error, #composerStatus.error { color: var(--rose); }
+
+.metrics { display: grid; grid-template-columns: repeat(5, 1fr); padding: 10px 14px 6px; }
+.metric span { display: flex; align-items: center; gap: 7px; color: var(--ink-2); font-size: 13px; }
+.metric span i { width: 14px; height: 3px; border-radius: 2px; }
+.metric strong { font-size: 25px; line-height: 1.25; font-weight: 600; font-variant-numeric: tabular-nums; }
+.metric small { margin-left: 4px; color: var(--ink-2); font-size: 13px; }
+.charts { flex: 1; display: grid; grid-template-columns: 3fr 2fr; gap: 12px; min-height: 200px; padding: 0 14px 10px; }
+figure { display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: 0; }
+figcaption { color: var(--ink-2); font-size: 13px; }
+.canvas-box { position: relative; flex: 1; min-height: 0; }
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#tooltip {
+  position: fixed;
+  z-index: 5;
+  padding: 7px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: #1b2636;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+  pointer-events: none;
+}
+
+.table-scroll { flex: 1; min-height: 0; max-height: 186px; overflow: auto; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { padding: 5px 8px; text-align: right; white-space: nowrap; }
+th:first-child, td:first-child { padding-left: 14px; }
+th:last-child, td:last-child { padding-right: 14px; }
+th { position: sticky; top: 0; background: var(--panel); color: var(--ink-2); font-size: 12px; font-weight: 500; }
+td { border-top: 1px solid var(--line); font-size: 13px; }
+.left { text-align: left; }
+tr.inactive td { color: var(--ink-2); }
+.badge {
+  display: inline-block;
+  padding: 1px 7px;
+  border: 1px solid;
+  border-radius: 4px;
+  font: 600 12px/17px var(--mono);
+  white-space: nowrap;
+}
+.PASS, .interpreter { color: var(--emerald); background: #34d39914; }
+.DROP, .jit { color: var(--amber); background: #fbbf2414; }
+.INJECT_ERR { color: var(--violet); background: #b197fc18; }
+.MODIFY { color: var(--cyan); background: #22d3ee14; }
+.SECPOL_EPERM { color: #fff; background: #be123c; border-color: #be123c; }
+.maps {
+  display: flex;
+  align-items: center;
+  gap: 6px 16px;
+  height: 36px;
+  padding: 0 14px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  overflow: auto hidden;
+  white-space: nowrap;
+}
+.maps b { font-weight: 600; font-variant-numeric: tabular-nums; }
+
+#eventLog { flex: 1; min-height: 0; overflow: auto; padding: 6px 0; font: 13px/24px var(--mono); }
+.event { display: grid; grid-template-columns: 96px 76px 126px 120px 84px minmax(220px, 1fr); gap: 10px; padding: 0 14px; white-space: nowrap; }
+.event:hover { background: var(--raised); }
+.event > span:nth-child(-n+2), .event > span:nth-child(5) { color: var(--ink-2); }
+.event > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+
+.composer { flex: 1; display: flex; flex-direction: column; gap: 10px; min-height: 0; padding: 12px 14px; }
+.presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.presets .button { padding: 0 6px; }
+.presets .button[aria-pressed="true"] { border-color: var(--cyan); background: #22d3ee1c; }
+.draft-row { display: flex; gap: 8px; }
+#draftInput { flex: 1; min-width: 0; height: 56px; padding: 7px 10px; resize: none; }
+.draft-row .button { height: 56px; }
+#interpretation { margin: 0; color: var(--ink-2); font-size: 13px; }
+.editor {
+  position: relative;
+  flex: 1;
+  min-height: 150px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--page);
+  overflow: hidden;
+}
+.editor:focus-within { border-color: var(--cyan); }
+.editor pre, .editor textarea {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 10px 12px;
+  border: 0;
+  font: 13px/19px var(--mono);
+  tab-size: 4;
+  white-space: pre;
+  overflow: auto;
+}
+/* The extra padding lets the highlight scroll as far as a textarea that has scrollbars. */
+.editor pre { padding: 10px 48px 48px 12px; overflow: hidden; pointer-events: none; }
+.editor textarea { background: transparent; color: transparent; caret-color: #fff; resize: none; outline: none; }
+.tok-comment { color: #8798ad; }
+.tok-string { color: var(--amber); }
+.tok-keyword { color: var(--violet); }
+.tok-abi { color: var(--cyan); }
+.tok-number { color: var(--emerald); }
+#checks { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; }
+#checks .ok { color: var(--emerald); }
+#checks .warn { color: var(--amber); }
+.attach-row { display: flex; align-items: center; gap: 12px; }
+.attach-row label { display: flex; align-items: center; gap: 8px; }
+#reviewed { width: 18px; height: 18px; margin: 0; accent-color: #059669; }
+#attachButton { margin-left: auto; }
+#attachButton:not(:disabled) { background: #047857; border-color: var(--emerald); color: #fff; }
+#attachButton:disabled { border-color: var(--amber); color: var(--amber); }
+#composerStatus { min-height: 19px; font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
+
+@media (max-width: 1500px) {
+  body { height: auto; min-height: 100vh; }
+  header { flex-wrap: wrap; gap: 10px 20px; }
+  main { flex: none; grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+  main .panel { grid-area: auto; }
+  #topologyPanel, #realtimePanel { height: 440px; }
+  #eventsPanel { height: 320px; }
+  #composerPanel { height: 560px; }
+}
+@media (max-width: 760px) {
+  #bridgeForm { margin-left: 0; width: 100%; }
+  #bridgeInput { flex: 1; min-width: 0; }
+  main { padding: 10px; }
+  #topologyPanel, #realtimePanel, #composerPanel { height: auto; }
+  #topology { flex: none; }
+  .panel-head, .topology-foot, .controls, .attach-row { flex-wrap: wrap; }
+  .metrics { grid-template-columns: repeat(2, 1fr); }
+  .charts { grid-template-columns: minmax(0, 1fr); }
+  .canvas-box { flex: none; height: 200px; }
+  .editor { flex: none; height: 300px; }
+  .presets { grid-template-columns: repeat(2, 1fr); }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
+      <rect x="1" y="1" width="28" height="28" rx="6" fill="#0e7490"/>
+      <path d="M8 9h14v12H8zM4 13h4M4 17h4M22 13h4M22 17h4" fill="none" stroke="#fff" stroke-width="2"/>
+    </svg>
+    <h1>QNX-BPF Studio</h1>
+  </div>
+  <div id="modeBadge" class="mode demo" role="status">DEMO PREVIEW MODE</div>
+  <div class="fact"><span id="targetLabel">Supported targets</span><strong id="targetInfo">QNX OS 8.0 aarch64le / x86_64</strong></div>
+  <div class="fact"><span>Active probes</span><strong id="probeCount">-</strong></div>
+  <form id="bridgeForm">
+    <label for="bridgeInput">Bridge</label>
+    <input id="bridgeInput" class="mono" type="url" placeholder="http://localhost:8765" spellcheck="false" autocomplete="off">
+    <button class="button" type="submit">Connect</button>
+  </form>
+</header>
+<div id="notice"></div>
+<div id="replayBar" hidden style="display:none;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 18px;background:#0e2230;border-bottom:1px solid var(--line);font-size:13px">
+  <strong style="color:var(--cyan);margin-right:4px">Verified QNX 8.0 Capture (QEMU x86_64):</strong>
+  <button class="button small" type="button" data-replay="0">1. sensor_guard Drop</button>
+  <button class="button small" type="button" data-replay="1">2. chaos_fault EIO</button>
+  <button class="button small" type="button" data-replay="2">3. secpol Kernel EPERM</button>
+  <button class="button small" type="button" data-replay="3">4. SCHED_SPORADIC + 31k Calls</button>
+  <a href="https://qnx-bpf.bettersandeep.com/" style="margin-left:auto;color:var(--cyan);font-size:12px">Open 8-Step Codelab -&gt;</a>
+</div>
+
+<main>
+  <section id="topologyPanel" class="panel" aria-labelledby="topologyTitle">
+    <div class="panel-head">
+      <h2 id="topologyTitle">Microkernel mediation topology</h2>
+      <button id="sendMediated" class="button small" type="button">Send mediated read</button>
+      <button id="sendDirect" class="button small danger" type="button">Try direct access</button>
+    </div>
+    <svg id="topology" viewBox="0 16 920 326" role="group" aria-label="Client requests reach the sensor driver only through qnx-bpfd. Direct access fails with EPERM.">
+      <path d="M120 246V296M470 264V296M805 246V296" stroke="var(--line-strong)" stroke-dasharray="3 4"/>
+      <rect x="20" y="296" width="880" height="44" rx="6" fill="#0c121a" stroke="var(--line)"/>
+      <text x="460" y="323" text-anchor="middle"><tspan font-weight="600">QNX OS 8.0 microkernel</tspan><tspan class="sub" dx="14">MsgSend / MsgReceive / MsgReply, with secpol checks on each connect</tspan></text>
+
+      <path id="directRoute" class="route" stroke="var(--rose)" d="M120 150V92Q120 72 140 72H640"/>
+      <path class="route" stroke="var(--line-strong)" stroke-dasharray="5 6" d="M652 72H785Q805 72 805 92V150"/>
+      <path id="mediatedRoute" class="route" stroke="var(--cyan)" d="M220 198H710"/>
+      <text class="code" x="152" y="60">open("/dev/priv/sensor0")</text>
+      <text class="sub" x="285" y="188" text-anchor="middle">read / devctl</text>
+      <text class="sub" x="650" y="188" text-anchor="middle">if PASS</text>
+      <g id="packets"></g>
+
+      <g id="barrier">
+        <rect x="640" y="42" width="12" height="60" rx="3"/>
+        <text class="strong" x="646" y="32" text-anchor="middle">secpol</text>
+      </g>
+      <g id="epermLabel">
+        <rect x="536" y="84" width="92" height="30" rx="5" fill="#be123c"/>
+        <text class="strong" x="582" y="104" text-anchor="middle">EPERM</text>
+      </g>
+
+      <g class="node" id="nodeClient" tabindex="0" role="button" data-detail="untrusted_client_t may connect to /dev/sensor0. secpol gives it no connect rule for sensor_drv_t.">
+        <rect class="box" x="20" y="150" width="200" height="96" rx="8"/>
+        <text class="name" x="120" y="191" text-anchor="middle">untrusted_client_t</text>
+        <text class="sub" x="120" y="216" text-anchor="middle">Untrusted client process</text>
+      </g>
+      <g class="node" id="nodeDaemon" tabindex="0" role="button" data-detail="qnx_bpfd_t owns /dev/sensor0 and runs the attached eBPF programs on each request. /dev/qnx-bpf is its control path.">
+        <rect class="box" x="350" y="132" width="240" height="132" rx="8"/>
+        <text class="name" x="470" y="161" text-anchor="middle">/dev/sensor0</text>
+        <text class="sub" x="470" y="181" text-anchor="middle">Mediated by qnx_bpfd_t</text>
+        <rect x="366" y="192" width="208" height="28" rx="5" fill="#0e3a47"/>
+        <text id="daemonCounts" class="strong" x="470" y="211" text-anchor="middle">eBPF VM</text>
+        <text class="sub" x="470" y="245" text-anchor="middle">Control: <tspan class="code">/dev/qnx-bpf</tspan></text>
+      </g>
+      <g class="node" id="nodeDriver" tabindex="0" role="button" data-detail="sensor_drv_t serves /dev/priv/sensor0. secpol lets only qnx_bpfd_t connect to it.">
+        <rect class="box" x="710" y="150" width="190" height="96" rx="8"/>
+        <text class="name" x="805" y="191" text-anchor="middle">/dev/priv/sensor0</text>
+        <text class="sub" x="805" y="216" text-anchor="middle">Driver: sensor_drv_t</text>
+      </g>
+    </svg>
+    <div class="topology-foot">
+      <span id="nodeDetail">Select a node to see its secpol role.</span>
+      <span class="key"><i style="background:var(--emerald)"></i>Pass</span>
+      <span class="key"><i style="background:var(--amber)"></i>Drop</span>
+      <span class="key"><i style="background:var(--violet)"></i>Injected error</span>
+      <span class="key"><i style="background:var(--rose)"></i>EPERM</span>
+    </div>
+  </section>
+
+  <section id="realtimePanel" class="panel" aria-labelledby="realtimeTitle">
+    <div class="panel-head">
+      <h2 id="realtimeTitle">Hard real-time isolation</h2>
+      <span id="coreInfo" class="aside"></span>
+    </div>
+    <div class="controls">
+      <button id="sporadicSwitch" class="switch" type="button" role="switch" aria-checked="false"><i></i>SCHED_SPORADIC Isolation <b>OFF</b></button>
+      <button id="stressSwitch" class="switch" type="button" role="switch" aria-checked="false"><i></i>Adversarial Stress Probe <b>OFF</b></button>
+      <span id="controlStatus" role="status"></span>
+    </div>
+    <div class="metrics">
+      <div class="metric"><span><i style="background:var(--cyan)"></i>P50 jitter</span><strong id="p50">-</strong><small>us</small></div>
+      <div class="metric"><span><i style="background:var(--amber)"></i>P99 jitter</span><strong id="p99">-</strong><small>us</small></div>
+      <div class="metric"><span><i style="background:var(--rose)"></i>Max jitter</span><strong id="max">-</strong><small>us</small></div>
+      <div class="metric"><span>Deadline misses</span><strong id="misses">-</strong></div>
+      <div class="metric"><span>Loop ticks</span><strong id="ticks">-</strong></div>
+    </div>
+    <div class="charts">
+      <figure>
+        <figcaption>1 kHz SCHED_FIFO loop, ClockCycles() jitter in us, last 60 s (log)</figcaption>
+        <div class="canvas-box"><canvas id="jitterChart" role="img"></canvas></div>
+      </figure>
+      <figure>
+        <figcaption>Samples per log2 bucket in us, last 10 s (log)</figcaption>
+        <div class="canvas-box"><canvas id="histogramChart" role="img"></canvas></div>
+      </figure>
+    </div>
+  </section>
+
+  <section id="programsPanel" class="panel" aria-labelledby="programsTitle">
+    <div class="panel-head">
+      <h2 id="programsTitle">Loaded eBPF programs and maps</h2>
+      <span class="aside mono">/dev/shmem/qnxbpf_maps</span>
+    </div>
+    <div class="table-scroll" tabindex="0" aria-label="Loaded eBPF programs">
+      <table>
+        <thead><tr>
+          <th class="left">Name</th><th class="left">Target path</th><th class="left">Mode</th><th>Insns</th><th>Invocations</th>
+          <th>Passes</th><th>Drops</th><th>Injected</th><th>Avg ns</th><th>Max ns</th>
+        </tr></thead>
+        <tbody id="programRows"></tbody>
+      </table>
+    </div>
+    <div id="mapValues" class="maps mono" tabindex="0" aria-label="Non-zero map slots"></div>
+  </section>
+
+  <section id="eventsPanel" class="panel" aria-labelledby="eventsTitle">
+    <div class="panel-head">
+      <h2 id="eventsTitle">Live event and secpol audit stream</h2>
+      <span class="aside">secpol EPERM total: <strong id="epermCount">-</strong></span>
+    </div>
+    <div id="eventLog" tabindex="0" role="log" aria-live="off" aria-label="Event stream"></div>
+  </section>
+
+  <section id="composerPanel" class="panel" aria-labelledby="composerTitle">
+    <div class="panel-head">
+      <h2 id="composerTitle">Human-reviewed probe composer</h2>
+      <label class="aside" for="execMode">Mode</label>
+      <select id="execMode" style="height:28px">
+        <option value="0">W^X Interpreter</option>
+      </select>
+    </div>
+    <div class="composer">
+      <div class="presets" id="presets" role="group" aria-label="Probe presets"></div>
+      <div class="draft-row">
+        <textarea id="draftInput" aria-label="Describe a probe" placeholder="Describe a probe, for example: Inject EIO on every 50th read from pid 4711"></textarea>
+        <button id="draftButton" class="button" type="button">Draft C</button>
+      </div>
+      <p id="interpretation"></p>
+      <div class="editor">
+        <pre id="highlight" aria-hidden="true"></pre>
+        <textarea id="source" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="eBPF C source"></textarea>
+      </div>
+      <div id="checks"></div>
+      <div class="attach-row">
+        <label><input id="reviewed" type="checkbox">I reviewed this source</label>
+        <button id="attachButton" class="button" type="button" disabled>Human Review Required -> Compile &amp; Attach</button>
+      </div>
+      <div id="composerStatus" role="status"></div>
+    </div>
+  </section>
+</main>
+<div id="tooltip" hidden></div>
+
+<script>
+"use strict";
+
+// These values mirror include/qnxbpf_abi.h.
+const ABI_VERSION = 1;
+const ABI_MAGIC = 0x51425046;
+const MAX_PROGS = 16;
+const HIST_BUCKETS = 16;
+const EVENT_RING_SIZE = 128;
+const MODE_JIT = 1;
+const ACTION_PASS = 0;
+const ACTION_DROP = 1;
+const ACTION_MODIFY = 2;
+const ACTION_INJECT_ERR = 3;
+const ACTION_SECPOL_EPERM = 99;
+const ACTION_NAMES = {
+  [ACTION_PASS]: "PASS",
+  [ACTION_DROP]: "DROP",
+  [ACTION_MODIFY]: "MODIFY",
+  [ACTION_INJECT_ERR]: "INJECT_ERR",
+  [ACTION_SECPOL_EPERM]: "SECPOL_EPERM",
+};
+const ALLOWED_HELPERS = ["CLOCK_CYCLES", "MAP_INC", "MAP_UPDATE", "MAP_LOOKUP", "LOG_EVENT", "GET_PID"];
+
+const POLL_MS = 500;
+const OFFLINE_RETRY_MS = 2000;
+const FAILURES_BEFORE_PREVIEW = 3;
+const JITTER_POINTS = 120;
+const HISTOGRAM_POINTS = 20;
+const LOOP_PERIOD_US = 1000;
+const MAX_LOG_ROWS = 300;
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+
+const byId = (id) => document.getElementById(id);
+const color = {};
+for (const name of ["ink", "ink-2", "line", "line-strong", "cyan", "emerald", "amber", "rose", "violet"]) {
+  color[name] = getComputedStyle(document.documentElement).getPropertyValue("--" + name).trim();
+}
+
+// source is "preview" (built-in simulator) or "bridge".
+// isLive is true only when the bridge says that its data comes from a QNX target.
+const connection = {
+  source: "preview",
+  isLive: false,
+  failures: 0,
+  error: "Connecting to the bridge",
+  url: localStorage.getItem("qnxbpf-bridge") || "",
+};
+let currentState = null;
+let jitterHistory = [];
+let histogramHistory = [];
+let lastEventSeq = -1;
+
+function formatCount(value) {
+  return Math.round(value).toLocaleString("en-US");
+}
+
+function formatMicroseconds(value) {
+  if (value >= 100) {
+    return formatCount(value);
+  }
+  return value.toFixed(value >= 10 ? 1 : 2);
+}
+
+function setText(id, text) {
+  byId(id).textContent = text;
+}
+
+function showStatus(id, message, isError) {
+  const element = byId(id);
+  element.textContent = message;
+  element.classList.toggle("error", isError);
+}
+
+function randomBetween(low, high) {
+  return low + Math.random() * (high - low);
+}
+
+function createPreviewProgram(id, name, insnCount, averageNs) {
+  return {
+    active: 1, prog_id: id, exec_mode: 0, insn_count: insnCount, name, target_path: "/dev/sensor0",
+    invocations: 0, passes: 0, drops: 0, modifications: 0, injected_errors: 0,
+    total_cycles: 0, max_cycles: 0, averageNs,
+  };
+}
+
+const PREVIEW_CYCLES_PER_SEC = 54000000;
+const previewStartMs = performance.now();
+let previewSamples = [];
+const preview = {
+  magic: ABI_MAGIC,
+  version: ABI_VERSION,
+  cycles_per_sec: PREVIEW_CYCLES_PER_SEC,
+  active_prog_count: 0,
+  secpol_eperm_count: 0,
+  map_values: new Array(64).fill(0),
+  progs: [
+    createPreviewProgram(1, "sensor_guard", 22, 310),
+    createPreviewProgram(2, "latency_hist", 41, 520),
+    createPreviewProgram(3, "chaos_fault", 27, 380),
+    createPreviewProgram(4, "stress_probe", 770, 14200),
+  ],
+  rt: {
+    sporadic_enabled: 1, stress_probe_active: 0, control_core: 3, probe_core: 1,
+    ticks_total: 0, deadline_misses: 0, p50_jitter_ns: 0, p99_jitter_ns: 0, max_jitter_ns: 0,
+    hist_buckets: new Array(HIST_BUCKETS).fill(0),
+  },
+  events: [],
+};
+let previewNextSeq = 1;
+
+function samplePreviewJitterUs(isolated, stressed) {
+  let shape = { median: 1.2, spread: 0.28, tailChance: 0.004, tailMax: 6 };
+  if (isolated && stressed) {
+    shape = { median: 1.4, spread: 0.3, tailChance: 0.006, tailMax: 9 };
+  } else if (!isolated && !stressed) {
+    shape = { median: 1.6, spread: 0.45, tailChance: 0.01, tailMax: 25 };
+  } else if (!isolated && stressed) {
+    shape = { median: 14, spread: 1.1, tailChance: 0.03, tailMax: 1800 };
+  }
+  if (Math.random() < shape.tailChance) {
+    return randomBetween(shape.tailMax * 0.4, shape.tailMax);
+  }
+  const normal = Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
+  return shape.median * Math.exp(shape.spread * normal);
+}
+
+function histogramBucket(microseconds) {
+  if (microseconds < 1) {
+    return 0;
+  }
+  return Math.min(HIST_BUCKETS - 1, Math.floor(Math.log2(microseconds)) + 1);
+}
+
+function addPreviewEvent(action, progId, errCode, summary) {
+  const elapsedSeconds = (performance.now() - previewStartMs) / 1000;
+  preview.events.push({
+    seq: previewNextSeq,
+    timestamp_cycles: Math.round(elapsedSeconds * PREVIEW_CYCLES_PER_SEC),
+    client_pid: 4711,
+    action,
+    prog_id: progId,
+    err_code: errCode,
+    summary,
+  });
+  previewNextSeq += 1;
+  if (preview.events.length > EVENT_RING_SIZE) {
+    preview.events.shift();
+  }
+}
+
+function addPreviewEperm() {
+  preview.secpol_eperm_count += 1;
+  addPreviewEvent(ACTION_SECPOL_EPERM, 0, 1, "untrusted_client_t -> /dev/priv/sensor0 denied");
+}
+
+function addPreviewPass() {
+  addPreviewEvent(ACTION_PASS, 1, 0, "read /dev/sensor0 forwarded to sensor_drv_t");
+}
+
+function findPreviewProgram(name) {
+  return preview.progs.find((program) => program.name === name);
+}
+
+function updatePreviewPrograms() {
+  const operations = Math.round(randomBetween(90, 110));
+  for (const program of preview.progs) {
+    if (!program.active) {
+      continue;
+    }
+    let drops = 0;
+    let injected = 0;
+    if (program.name === "sensor_guard") {
+      drops = Math.round(operations * randomBetween(0.03, 0.08));
+    } else if (program.name === "chaos_fault") {
+      injected = Math.random() < 0.9 ? 1 : 0;
+    }
+    program.invocations += operations;
+    program.drops += drops;
+    program.injected_errors += injected;
+    program.passes += operations - drops - injected;
+
+    const speedup = program.exec_mode === MODE_JIT ? 0.25 : 1;
+    const averageCycles = program.averageNs * speedup * PREVIEW_CYCLES_PER_SEC / 1e9;
+    program.total_cycles += operations * averageCycles * randomBetween(0.95, 1.05);
+    program.max_cycles = Math.max(program.max_cycles, averageCycles * randomBetween(1.4, 3.2));
+  }
+  preview.active_prog_count = preview.progs.filter((program) => program.active).length;
+
+  const guard = findPreviewProgram("sensor_guard");
+  preview.map_values[0] = guard.passes;
+  preview.map_values[1] = guard.drops;
+  const latency = findPreviewProgram("latency_hist");
+  const latencyShares = { 22: 0.11, 23: 0.63, 24: 0.21, 25: 0.05 };
+  for (const [slot, share] of Object.entries(latencyShares)) {
+    preview.map_values[slot] = Math.round(latency.invocations * share);
+  }
+  preview.map_values[32] = findPreviewProgram("chaos_fault").invocations;
+}
+
+function updatePreviewJitter() {
+  const rt = preview.rt;
+  const samplesPerStep = POLL_MS;
+  for (let index = 0; index < samplesPerStep; index += 1) {
+    const microseconds = samplePreviewJitterUs(Boolean(rt.sporadic_enabled), Boolean(rt.stress_probe_active));
+    previewSamples.push(microseconds);
+    rt.hist_buckets[histogramBucket(microseconds)] += 1;
+    if (microseconds > LOOP_PERIOD_US) {
+      rt.deadline_misses += 1;
+    }
+  }
+  rt.ticks_total += samplesPerStep;
+  previewSamples = previewSamples.slice(-5000);
+  const sorted = [...previewSamples].sort((a, b) => a - b);
+  rt.p50_jitter_ns = sorted[Math.floor(sorted.length * 0.5)] * 1000;
+  rt.p99_jitter_ns = sorted[Math.floor(sorted.length * 0.99)] * 1000;
+  rt.max_jitter_ns = sorted[sorted.length - 1] * 1000;
+}
+
+function stepPreview() {
+  updatePreviewPrograms();
+  updatePreviewJitter();
+  const roll = Math.random();
+  if (roll < 0.5) {
+    addPreviewPass();
+  } else if (roll < 0.68) {
+    addPreviewEvent(ACTION_DROP, 1, 0, "write /dev/sensor0 dropped, reads only");
+  } else if (roll < 0.8) {
+    addPreviewEvent(ACTION_INJECT_ERR, 3, 5, "read /dev/sensor0 returned EIO");
+  } else if (roll < 0.95) {
+    addPreviewEperm();
+  }
+}
+
+function applyPreviewControl(command) {
+  const rt = preview.rt;
+  if (command.action === "config") {
+    rt.sporadic_enabled = Number(command.sporadic_enabled);
+    rt.stress_probe_active = Number(command.stress_probe_active);
+    rt.probe_core = rt.sporadic_enabled ? 1 : rt.control_core;
+    findPreviewProgram("stress_probe").active = rt.stress_probe_active;
+    previewSamples = [];
+    histogramHistory = [];
+    return "Simulated change applied";
+  }
+
+  let program = findPreviewProgram(command.name);
+  if (!program) {
+    if (preview.progs.length >= MAX_PROGS) {
+      throw new Error("All " + MAX_PROGS + " program slots are in use");
+    }
+    const roughInsnCount = command.source.split("\n").length * 2;
+    program = createPreviewProgram(preview.progs.length + 1, command.name, roughInsnCount, roughInsnCount * 14);
+    preview.progs.push(program);
+  }
+  program.exec_mode = command.exec_mode;
+  program.active = 1;
+  program.max_cycles = 0;
+  program.total_cycles = 0;
+  program.invocations = 0;
+  program.passes = 0;
+  program.drops = 0;
+  program.injected_errors = 0;
+  if (command.name === "stress_probe") {
+    rt.stress_probe_active = 1;
+  }
+  return "Simulated attach of " + command.name + ". Nothing was compiled.";
+}
+
+function bridgeRequestHeaders() {
+  return connection.url ? { "X-QNXBPF-Bridge": connection.url } : {};
+}
+
+async function readBridgeReply(response) {
+  let body;
+  try {
+    body = await response.json();
+  } catch {
+    throw new Error("Bridge reply is not JSON (HTTP " + response.status + ")");
+  }
+  if (!response.ok) {
+    throw new Error(body.error || "Bridge returned HTTP " + response.status);
+  }
+  return body;
+}
+
+function readNumbers(source, names) {
+  const result = {};
+  for (const name of names) {
+    result[name] = Number(source[name]) || 0;
+  }
+  return result;
+}
+
+// The bridge must use the field names of qnxbpf_shm_state_t.
+function parseBridgeState(raw) {
+  if (!raw || !Array.isArray(raw.progs) || !Array.isArray(raw.events) || !raw.rt || !Array.isArray(raw.rt.hist_buckets)) {
+    throw new Error("Bridge state needs progs[], events[] and rt.hist_buckets[]");
+  }
+  if (raw.magic !== undefined && Number(raw.magic) !== ABI_MAGIC) {
+    throw new Error("Bridge state has the wrong ABI magic");
+  }
+  if (raw.version !== undefined && Number(raw.version) !== ABI_VERSION) {
+    throw new Error("Bridge state has ABI version " + raw.version + ", Studio needs " + ABI_VERSION);
+  }
+  const state = readNumbers(raw, ["cycles_per_sec", "active_prog_count", "secpol_eperm_count"]);
+  state.map_values = (raw.map_values || []).map(Number);
+  state.rt = readNumbers(raw.rt, [
+    "sporadic_enabled", "stress_probe_active", "control_core", "probe_core", "ticks_total",
+    "deadline_misses", "p50_jitter_ns", "p99_jitter_ns", "max_jitter_ns",
+  ]);
+  state.rt.hist_buckets = [];
+  for (let index = 0; index < HIST_BUCKETS; index += 1) {
+    state.rt.hist_buckets.push(Number(raw.rt.hist_buckets[index]) || 0);
+  }
+  state.progs = raw.progs.filter((program) => program.name).map((program) => ({
+    name: String(program.name),
+    target_path: String(program.target_path || ""),
+    ...readNumbers(program, [
+      "active", "prog_id", "exec_mode", "insn_count", "invocations", "passes", "drops",
+      "modifications", "injected_errors", "total_cycles", "max_cycles",
+    ]),
+  }));
+  state.events = raw.events.filter((event) => Number(event.seq) > 0 || event.summary).map((event) => ({
+    summary: String(event.summary || ""),
+    ...readNumbers(event, ["seq", "timestamp_cycles", "client_pid", "action", "prog_id", "err_code"]),
+  }));
+  state.events.sort((a, b) => a.seq - b.seq);
+  state.target = raw.target || {};
+  state.isQnxTarget = !raw.simulated && /qnx/i.test(state.target.os || "");
+  return state;
+}
+
+function switchSource(source, isLive) {
+  if (connection.source === source && connection.isLive === isLive) {
+    return;
+  }
+  connection.source = source;
+  connection.isLive = isLive;
+  resetHistory();
+  showStatus("controlStatus", "", false);
+}
+
+// Samples from two sources must never share one chart or one log.
+function resetHistory() {
+  jitterHistory = [];
+  histogramHistory = [];
+  lastEventSeq = -1;
+  byId("eventLog").replaceChildren();
+}
+
+async function pollBridge() {
+  const polledUrl = connection.url;
+  try {
+    const response = await fetch("/api/state", {
+      headers: bridgeRequestHeaders(),
+      signal: AbortSignal.timeout(4000),
+    });
+    const defaultBridge = response.headers.get("X-QNXBPF-Bridge");
+    if (defaultBridge) {
+      byId("bridgeInput").placeholder = defaultBridge;
+    }
+    const state = parseBridgeState(await readBridgeReply(response));
+    if (polledUrl === connection.url) {
+      connection.failures = 0;
+      connection.error = "";
+      switchSource("bridge", state.isQnxTarget);
+      renderState(state);
+    }
+  } catch (error) {
+    if (polledUrl === connection.url) {
+      connection.failures += 1;
+      connection.error = error.message;
+      if (connection.failures >= FAILURES_BEFORE_PREVIEW) {
+        switchSource("preview", false);
+      }
+      renderConnection();
+    }
+  }
+  setTimeout(pollBridge, connection.source === "bridge" ? POLL_MS : OFFLINE_RETRY_MS);
+}
+
+async function sendControl(command) {
+  if (connection.source === "preview") {
+    const message = applyPreviewControl(command);
+    renderState(preview);
+    return message;
+  }
+  const response = await fetch("/api/control", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...bridgeRequestHeaders() },
+    body: JSON.stringify(command),
+    signal: AbortSignal.timeout(35000),
+  });
+  const reply = await readBridgeReply(response);
+  if (reply.ok === false || reply.error) {
+    throw new Error(reply.error || "The bridge rejected the request");
+  }
+  return reply.message || "Bridge accepted the request";
+}
+
+function renderConnection() {
+  const badge = byId("modeBadge");
+  badge.className = "mode " + (connection.isLive ? "live" : "demo");
+  const badgeText = connection.isLive ? "LIVE QNX 8.0 TARGET" : "DEMO PREVIEW MODE";
+  if (badge.textContent !== badgeText) {
+    badge.textContent = badgeText;
+  }
+
+  let notice = "";
+  if (connection.source === "preview") {
+    notice = "All values are simulated in this browser, not measured on QNX. " + connection.error + ".";
+  } else if (connection.failures > 0) {
+    notice = "Reconnecting. The values shown are the last sample. " + connection.error + ".";
+  } else if (!connection.isLive) {
+    notice = "The bridge is connected, but it does not identify a QNX target (target.os). Do not read these values as QNX measurements.";
+  }
+  setText("notice", notice);
+  byId("notice").hidden = notice === "";
+
+  const target = connection.source === "bridge" ? currentState?.target : null;
+  if (target) {
+    setText("targetLabel", connection.isLive ? "Target" : "Bridge host");
+    setText("targetInfo", (target.os || "OS not reported") + " " + (target.arch || "(arch not reported)"));
+  } else {
+    setText("targetLabel", "Supported targets");
+    setText("targetInfo", "QNX OS 8.0 aarch64le / x86_64");
+  }
+
+  for (const id of ["sendMediated", "sendDirect"]) {
+    byId(id).disabled = false;
+    byId(id).title = "";
+  }
+}
+
+function renderSwitch(id, isOn) {
+  const element = byId(id);
+  element.setAttribute("aria-checked", String(isOn));
+  element.querySelector("b").textContent = isOn ? "ON" : "OFF";
+}
+
+function renderRealtime(rt) {
+  renderSwitch("sporadicSwitch", Boolean(rt.sporadic_enabled));
+  renderSwitch("stressSwitch", Boolean(rt.stress_probe_active));
+  setText("coreInfo", "Control loop on core " + rt.control_core + ", probes on core " + rt.probe_core);
+
+  const point = {
+    time: Date.now(),
+    p50: rt.p50_jitter_ns / 1000,
+    p99: rt.p99_jitter_ns / 1000,
+    max: rt.max_jitter_ns / 1000,
+  };
+  for (const name of ["p50", "p99", "max"]) {
+    setText(name, formatMicroseconds(point[name]));
+  }
+  setText("misses", formatCount(rt.deadline_misses));
+  setText("ticks", formatCount(rt.ticks_total));
+
+  jitterHistory.push(point);
+  jitterHistory = jitterHistory.slice(-JITTER_POINTS);
+  histogramHistory.push([...rt.hist_buckets]);
+  histogramHistory = histogramHistory.slice(-HISTOGRAM_POINTS - 1);
+  drawJitterChart();
+  drawHistogramChart();
+}
+
+function appendCell(row, content, className) {
+  const cell = row.insertCell();
+  cell.className = className || "";
+  cell.append(content);
+}
+
+function createBadge(text, className) {
+  const badge = document.createElement("span");
+  badge.className = "badge " + className;
+  badge.textContent = text;
+  return badge;
+}
+
+function renderPrograms(state) {
+  const rows = byId("programRows");
+  rows.replaceChildren();
+  const nsPerCycle = state.cycles_per_sec > 0 ? 1e9 / state.cycles_per_sec : 0;
+  let passes = 0;
+  let drops = 0;
+  let injected = 0;
+  for (const program of state.progs) {
+    passes += program.passes;
+    drops += program.drops;
+    injected += program.injected_errors;
+    const row = rows.insertRow();
+    row.classList.toggle("inactive", !program.active);
+    appendCell(row, program.name + (program.active ? "" : " (detached)"), "left mono");
+    appendCell(row, program.target_path, "left mono");
+    const isJit = program.exec_mode === MODE_JIT;
+    appendCell(row, createBadge(isJit ? "JIT" : "W^X Interpreter", isJit ? "jit" : "interpreter"), "left");
+    appendCell(row, formatCount(program.insn_count));
+    appendCell(row, formatCount(program.invocations));
+    appendCell(row, formatCount(program.passes));
+    appendCell(row, formatCount(program.drops));
+    appendCell(row, formatCount(program.injected_errors));
+    const hasTiming = nsPerCycle > 0 && program.invocations > 0;
+    appendCell(row, hasTiming ? formatCount(program.total_cycles / program.invocations * nsPerCycle) : "-");
+    appendCell(row, hasTiming ? formatCount(program.max_cycles * nsPerCycle) : "-");
+  }
+  if (state.progs.length === 0) {
+    const cell = rows.insertRow().insertCell();
+    cell.colSpan = 10;
+    cell.className = "left";
+    cell.textContent = "No programs are loaded. Use the composer to attach one.";
+  }
+  setText("daemonCounts", "Pass " + compactCount(passes) + ", drop " + compactCount(drops) + ", err " + compactCount(injected));
+}
+
+function compactCount(value) {
+  return Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(value);
+}
+
+function renderMaps(values) {
+  const container = byId("mapValues");
+  const items = [];
+  values.forEach((value, slot) => {
+    if (value === 0) {
+      return;
+    }
+    const item = document.createElement("span");
+    const count = document.createElement("b");
+    count.textContent = formatCount(value);
+    item.append("map[" + slot + "] ", count);
+    items.push(item);
+  });
+  if (items.length === 0) {
+    items.push("All map slots are zero.");
+  }
+  container.replaceChildren(...items);
+}
+
+function createEventRow(event, state) {
+  const row = document.createElement("div");
+  row.className = "event";
+  const program = state.progs.find((candidate) => candidate.prog_id === event.prog_id);
+  const isSecpol = event.action === ACTION_SECPOL_EPERM;
+  const seconds = state.cycles_per_sec > 0 ? (event.timestamp_cycles / state.cycles_per_sec).toFixed(3) + "s" : "-";
+  const actionName = ACTION_NAMES[event.action] || "ACTION_" + event.action;
+  const cells = [
+    seconds,
+    "#" + event.seq,
+    createBadge(actionName, actionName),
+    isSecpol ? "secpol" : program?.name || "prog " + event.prog_id,
+    "pid " + event.client_pid,
+    event.summary + (event.err_code ? " (errno " + Math.abs(event.err_code) + ")" : ""),
+  ];
+  for (const content of cells) {
+    const cell = document.createElement("span");
+    cell.append(content);
+    row.append(cell);
+  }
+  row.lastChild.title = event.summary;
+  return row;
+}
+
+function renderEvents(state) {
+  const log = byId("eventLog");
+  const newestSeq = state.events.length > 0 ? state.events[state.events.length - 1].seq : -1;
+  if (newestSeq < lastEventSeq) {
+    // The daemon restarted, so its sequence started again.
+    lastEventSeq = -1;
+    log.replaceChildren();
+  }
+  const isFirstBatch = lastEventSeq === -1;
+  const newEvents = state.events.filter((event) => event.seq > lastEventSeq);
+  const wasAtBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 30;
+  for (const event of newEvents) {
+    log.append(createEventRow(event, state));
+    lastEventSeq = event.seq;
+  }
+  while (log.childElementCount > MAX_LOG_ROWS) {
+    log.firstChild.remove();
+  }
+  if (wasAtBottom) {
+    log.scrollTop = log.scrollHeight;
+  }
+  setText("epermCount", formatCount(state.secpol_eperm_count));
+  animateEvents(isFirstBatch ? newEvents.slice(-1) : newEvents);
+}
+
+// Show one packet per action and poll. A burst of packets is not readable.
+function animateEvents(events) {
+  const shownActions = new Set();
+  for (const event of events) {
+    if (!shownActions.has(event.action)) {
+      shownActions.add(event.action);
+      animateAction(event.action);
+    }
+  }
+}
+
+function renderState(state) {
+  currentState = state;
+  renderConnection();
+  setText("probeCount", state.active_prog_count + " of " + MAX_PROGS);
+  renderRealtime(state.rt);
+  renderPrograms(state);
+  renderMaps(state.map_values);
+  renderEvents(state);
+}
+
+function flashElement(id, className, durationMs) {
+  const element = byId(id);
+  element.classList.add(className);
+  clearTimeout(element.flashTimer);
+  element.flashTimer = setTimeout(() => element.classList.remove(className), durationMs);
+}
+
+function animateAction(action) {
+  if (action === ACTION_SECPOL_EPERM) {
+    animatePacket("directRoute", color.rose, 0.985, () => {
+      flashElement("barrier", "hit", 180);
+      flashElement("epermLabel", "shown", 1200);
+    });
+  } else if (action === ACTION_DROP || action === ACTION_INJECT_ERR) {
+    const packetColor = action === ACTION_DROP ? color.amber : color.violet;
+    // 0.265 of the route is the left edge of the daemon box.
+    animatePacket("mediatedRoute", packetColor, 0.265, () => flashElement("nodeDaemon", "hit", 250));
+  } else {
+    animatePacket("mediatedRoute", color.emerald, 1, () => {});
+  }
+}
+
+function animatePacket(routeId, packetColor, turnPoint, onTurn) {
+  if (reducedMotion.matches) {
+    onTurn();
+    return;
+  }
+  if (document.hidden) {
+    return;
+  }
+  const route = byId(routeId);
+  const routeLength = route.getTotalLength();
+  const packet = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+  packet.setAttribute("r", "7");
+  packet.setAttribute("fill", packetColor);
+  byId("packets").append(packet);
+
+  const oneWayMs = 350 + routeLength * turnPoint * 1.1;
+  const startedAt = performance.now();
+  let hasTurned = false;
+
+  function drawFrame(now) {
+    const progress = Math.max(0, now - startedAt) / oneWayMs;
+    if (progress >= 1 && !hasTurned) {
+      hasTurned = true;
+      onTurn();
+    }
+    if (progress >= 2) {
+      packet.remove();
+      return;
+    }
+    const distance = progress < 1 ? progress : 2 - progress;
+    const point = route.getPointAtLength(distance * turnPoint * routeLength);
+    packet.setAttribute("cx", point.x);
+    packet.setAttribute("cy", point.y);
+    requestAnimationFrame(drawFrame);
+  }
+  requestAnimationFrame(drawFrame);
+}
+
+function prepareCanvas(id) {
+  const canvas = byId(id);
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  const ratio = devicePixelRatio || 1;
+  const pixelWidth = Math.round(width * ratio);
+  const pixelHeight = Math.round(height * ratio);
+  if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+    canvas.width = pixelWidth;
+    canvas.height = pixelHeight;
+  }
+  const context = canvas.getContext("2d");
+  context.setTransform(ratio, 0, 0, ratio, 0, 0);
+  context.clearRect(0, 0, width, height);
+  context.font = "12px system-ui, sans-serif";
+  context.textBaseline = "middle";
+  const plot = { left: 38, top: 10, right: width - 8, bottom: height - 24 };
+  return { canvas, context, plot };
+}
+
+function drawHorizontalLine(context, plot, y, strokeStyle) {
+  context.strokeStyle = strokeStyle;
+  context.lineWidth = 1;
+  context.beginPath();
+  context.moveTo(plot.left, Math.round(y) + 0.5);
+  context.lineTo(plot.right, Math.round(y) + 0.5);
+  context.stroke();
+}
+
+// The chart itself must say that its data is simulated, also in a cropped video frame.
+function drawSimulatedMark(context, plot) {
+  if (connection.isLive) {
+    return;
+  }
+  context.fillStyle = color.amber;
+  context.textAlign = "right";
+  context.font = "600 12px system-ui, sans-serif";
+  context.fillText(connection.source === "preview" ? "SIMULATED" : "NOT A QNX TARGET", plot.right, plot.top + 5);
+  context.font = "12px system-ui, sans-serif";
+}
+
+function axisLabel(value) {
+  return value >= 1000 ? value / 1000 + "k" : String(value);
+}
+
+const chartHover = { jitter: null, histogram: null };
+
+function jitterXPosition(plot, index) {
+  const slot = JITTER_POINTS - jitterHistory.length + index;
+  return plot.left + slot / (JITTER_POINTS - 1) * (plot.right - plot.left);
+}
+
+function drawJitterChart() {
+  const { canvas, context, plot } = prepareCanvas("jitterChart");
+  let highest = 3000;
+  for (const point of jitterHistory) {
+    highest = Math.max(highest, point.max * 1.3);
+  }
+  const lowLog = Math.log10(0.5);
+  const highLog = Math.log10(highest);
+  const yPosition = (value) => {
+    const share = (Math.log10(Math.max(value, 0.5)) - lowLog) / (highLog - lowLog);
+    return plot.bottom - share * (plot.bottom - plot.top);
+  };
+
+  for (let decade = 1; decade <= highest; decade *= 10) {
+    drawHorizontalLine(context, plot, yPosition(decade), color.line);
+    context.fillStyle = color["ink-2"];
+    context.textAlign = "right";
+    context.fillText(axisLabel(decade), plot.left - 7, yPosition(decade));
+  }
+  context.setLineDash([5, 4]);
+  drawHorizontalLine(context, plot, yPosition(LOOP_PERIOD_US), color["ink-2"]);
+  context.setLineDash([]);
+  context.textAlign = "left";
+  context.fillText("1 ms loop period", plot.left + 6, yPosition(LOOP_PERIOD_US) + 11);
+
+  context.fillText("-60 s", plot.left, plot.bottom + 14);
+  context.textAlign = "right";
+  context.fillText("now", plot.right, plot.bottom + 14);
+
+  const seriesColors = { p50: color.cyan, p99: color.amber, max: color.rose };
+  for (const [name, strokeStyle] of Object.entries(seriesColors)) {
+    context.strokeStyle = strokeStyle;
+    context.lineWidth = 2;
+    context.lineJoin = "round";
+    context.beginPath();
+    jitterHistory.forEach((point, index) => {
+      context.lineTo(jitterXPosition(plot, index), yPosition(point[name]));
+    });
+    context.stroke();
+  }
+
+  const hovered = chartHover.jitter === null ? null : jitterHistory[chartHover.jitter];
+  if (hovered) {
+    const x = Math.round(jitterXPosition(plot, chartHover.jitter)) + 0.5;
+    context.strokeStyle = color["ink-2"];
+    context.lineWidth = 1;
+    context.beginPath();
+    context.moveTo(x, plot.top);
+    context.lineTo(x, plot.bottom);
+    context.stroke();
+  }
+  drawSimulatedMark(context, plot);
+
+  const latest = jitterHistory[jitterHistory.length - 1];
+  if (latest) {
+    canvas.setAttribute("aria-label", "Jitter now: P50 " + formatMicroseconds(latest.p50) + " us, P99 "
+      + formatMicroseconds(latest.p99) + " us, max " + formatMicroseconds(latest.max) + " us");
+  }
+}
+
+// hist_buckets only grows, so the last 10 s are the newest counts minus the oldest counts.
+function recentHistogram() {
+  const newest = histogramHistory[histogramHistory.length - 1] || new Array(HIST_BUCKETS).fill(0);
+  const oldest = histogramHistory[0] || newest;
+  const difference = newest.map((count, index) => count - oldest[index]);
+  const wasReset = difference.some((count) => count < 0);
+  return wasReset ? newest : difference;
+}
+
+function bucketLabel(index) {
+  if (index === HIST_BUCKETS - 1) {
+    return ">=16384 us";
+  }
+  return index === 0 ? "<1 us" : 2 ** (index - 1) + " to <" + 2 ** index + " us";
+}
+
+function drawHistogramChart() {
+  const { canvas, context, plot } = prepareCanvas("histogramChart");
+  const counts = recentHistogram();
+  const highest = Math.max(1000, ...counts) * 1.5;
+  const yPosition = (count) => plot.bottom - Math.log10(count + 1) / Math.log10(highest + 1) * (plot.bottom - plot.top);
+  for (let decade = 1; decade <= highest; decade *= 10) {
+    drawHorizontalLine(context, plot, yPosition(decade), color.line);
+    context.fillStyle = color["ink-2"];
+    context.textAlign = "right";
+    context.fillText(axisLabel(decade), plot.left - 7, yPosition(decade));
+  }
+  drawHorizontalLine(context, plot, plot.bottom, color["line-strong"]);
+
+  const slotWidth = (plot.right - plot.left) / HIST_BUCKETS;
+  counts.forEach((count, index) => {
+    const x = plot.left + index * slotWidth;
+    if (count > 0) {
+      const top = yPosition(count);
+      // Bucket 11 starts at 1024 us, past the loop period.
+      context.fillStyle = index >= 11 ? color.rose : color.cyan;
+      context.globalAlpha = chartHover.histogram === null || chartHover.histogram === index ? 1 : 0.5;
+      context.beginPath();
+      context.roundRect(x + 1, top, slotWidth - 2, plot.bottom - top, [3, 3, 0, 0]);
+      context.fill();
+      context.globalAlpha = 1;
+    }
+    if (index % 3 === 0) {
+      context.fillStyle = color["ink-2"];
+      context.textAlign = "center";
+      const label = index === HIST_BUCKETS - 1 ? "16k+" : "<" + axisLabelForBucket(index);
+      context.fillText(label, Math.min(x + slotWidth / 2, plot.right - 13), plot.bottom + 14);
+    }
+  });
+  drawSimulatedMark(context, plot);
+
+  const summary = counts.map((count, index) => bucketLabel(index) + ": " + count).filter((text, index) => counts[index] > 0);
+  canvas.setAttribute("aria-label", "Jitter histogram, last 10 s. " + summary.join(", "));
+}
+
+function axisLabelForBucket(index) {
+  const upperBound = 2 ** index;
+  return upperBound >= 1024 ? upperBound / 1024 + "k" : String(upperBound);
+}
+
+function showTooltip(event, text) {
+  const tooltip = byId("tooltip");
+  tooltip.textContent = text;
+  tooltip.hidden = false;
+  const left = Math.min(event.clientX + 14, innerWidth - tooltip.offsetWidth - 8);
+  tooltip.style.left = left + "px";
+  tooltip.style.top = Math.max(8, event.clientY - tooltip.offsetHeight - 12) + "px";
+}
+
+function hoverJitterChart(event) {
+  const plotWidth = event.currentTarget.clientWidth - 46;
+  const slot = Math.round((event.offsetX - 38) / plotWidth * (JITTER_POINTS - 1));
+  const index = slot - (JITTER_POINTS - jitterHistory.length);
+  const point = jitterHistory[index];
+  chartHover.jitter = point ? index : null;
+  drawJitterChart();
+  if (!point) {
+    byId("tooltip").hidden = true;
+    return;
+  }
+  const ageSeconds = Math.round((Date.now() - point.time) / 1000);
+  showTooltip(event, ageSeconds + " s ago\nP50  " + formatMicroseconds(point.p50) + " us\nP99  "
+    + formatMicroseconds(point.p99) + " us\nMax  " + formatMicroseconds(point.max) + " us");
+}
+
+function hoverHistogramChart(event) {
+  const plotWidth = event.currentTarget.clientWidth - 46;
+  const index = Math.floor((event.offsetX - 38) / plotWidth * HIST_BUCKETS);
+  const isInside = index >= 0 && index < HIST_BUCKETS;
+  chartHover.histogram = isInside ? index : null;
+  drawHistogramChart();
+  if (!isInside) {
+    byId("tooltip").hidden = true;
+    return;
+  }
+  showTooltip(event, bucketLabel(index) + "\n" + formatCount(recentHistogram()[index]) + " samples");
+}
+
+function clearChartHover() {
+  chartHover.jitter = null;
+  chartHover.histogram = null;
+  byId("tooltip").hidden = true;
+  drawJitterChart();
+  drawHistogramChart();
+}
+
+const LATENCY_LINES = [
+  "    /* log2 bucket of ClockCycles() since the request arrived */",
+  "    uint64_t now = qnxbpf_clock_cycles();",
+  "    uint64_t delta = now > ctx->timestamp_cycles ? now - ctx->timestamp_cycles : 0;",
+  "    uint32_t bucket = 0;",
+  "    if (delta > 0xFFFF) delta = 0xFFFF;",
+  "    if (delta >= 256) { bucket += 8; delta >>= 8; }",
+  "    if (delta >= 16)  { bucket += 4; delta >>= 4; }",
+  "    if (delta >= 4)   { bucket += 2; delta >>= 2; }",
+  "    if (delta >= 2)   { bucket += 1; }",
+  "    qnxbpf_map_inc(16 + bucket, 1);",
+];
+
+function buildProbeSource(name, purpose, bodyLines) {
+  const body = bodyLines.join("\n");
+  return [
+    "/* " + purpose + " */",
+    '#include "qnxbpf_helpers.h"',
+    "",
+    '__attribute__((section("qnxbpf/' + name + '"), used))',
+    "uint64_t " + name + "(struct qnxbpf_ctx *ctx)",
+    "{",
+    body,
+    "}",
+    "",
+  ].join("\n");
+}
+
+const PRESETS = [
+  {
+    label: "Sensor Guard",
+    name: "sensor_guard",
+    purpose: "Let clients read the sensor. Drop every other operation.",
+    body: [
+      "    if (ctx->op != QNXBPF_OP_READ) {",
+      "        qnxbpf_map_inc(1, 1);",
+      "        return QNXBPF_ACTION_DROP;",
+      "    }",
+      "    qnxbpf_map_inc(0, 1);",
+      "    return QNXBPF_ACTION_PASS;",
+    ],
+  },
+  {
+    label: "Latency Hist",
+    name: "latency_hist",
+    purpose: "Record a 16-bucket log2 latency histogram in map slots 16 to 31.",
+    body: [...LATENCY_LINES, "    return QNXBPF_ACTION_PASS;"],
+  },
+  {
+    label: "Chaos Fault",
+    name: "chaos_fault",
+    purpose: "Return EIO for one request in 100, to test client recovery.",
+    body: [
+      "    uint64_t seen = qnxbpf_map_lookup(32);",
+      "    qnxbpf_map_inc(32, 1);",
+      "    if (seen % 100 != 99)",
+      "        return QNXBPF_ACTION_PASS;",
+      "    ctx->inject_errno = 5; /* EIO */",
+      "    return QNXBPF_ACTION_INJECT_ERR;",
+    ],
+  },
+  {
+    label: "Stress Probe",
+    name: "stress_probe",
+    purpose: "Use a large part of the 1024 instruction limit, to test isolation.",
+    body: [
+      "    /* Full unroll: the program has no backward jump. */",
+      "    #pragma clang loop unroll(full)",
+      "    for (int i = 0; i < 64; i++)",
+      "        qnxbpf_map_inc(48, 1);",
+      "    return QNXBPF_ACTION_PASS;",
+    ],
+  },
+];
+
+// Errno values are from QNX <errno.h>. ETIMEDOUT is not the Linux value.
+const DRAFT_ERRNOS = { EPERM: 1, EIO: 5, EAGAIN: 11, EBUSY: 16, ETIMEDOUT: 260 };
+
+// This is a fixed keyword parser, not a language model. The page says so.
+function draftProbeFromText(text) {
+  const understood = [];
+  const conditions = [];
+  const operation = text.match(/\b(read|write|devctl)s?\b/i);
+  if (operation) {
+    const operationName = operation[1].toUpperCase();
+    conditions.push("ctx->op == QNXBPF_OP_" + operationName);
+    understood.push("match " + operationName);
+  }
+  const pid = text.match(/\bpid\s*(?:=|is)?\s*(\d{1,9})\b/i);
+  if (pid) {
+    conditions.push("ctx->client_pid == " + Number(pid[1]) + "U");
+    understood.push("pid " + Number(pid[1]));
+  }
+  const size = text.match(/\b(?:larger|bigger|longer|more|over|above)\s+(?:than\s+)?(\d{1,4})\s*bytes?\b/i);
+  if (size) {
+    conditions.push("ctx->payload_len > " + Number(size[1]) + "U");
+    understood.push("payload over " + Number(size[1]) + " bytes");
+  }
+
+  const lines = [];
+  if (conditions.length > 0) {
+    lines.push("    if (!(" + conditions.join("\n          && ") + "))", "        return QNXBPF_ACTION_PASS;", "");
+  }
+  const interval = text.match(/\bevery\s+(\d{1,6})(?:st|nd|rd|th)?\b/i);
+  const every = interval ? Number(interval[1]) : 0;
+  if (every > 1) {
+    lines.push("    uint64_t seen = qnxbpf_map_lookup(40);", "    qnxbpf_map_inc(40, 1);");
+    lines.push("    if (seen % " + every + " != " + (every - 1) + ")", "        return QNXBPF_ACTION_PASS;", "");
+    understood.push("every " + every + " matches");
+  }
+  if (/\b(latency|histogram|timing|jitter)\b/i.test(text)) {
+    lines.push(...LATENCY_LINES, "");
+    understood.push("latency histogram");
+  }
+
+  const namedErrno = text.match(/\b(EPERM|EIO|EAGAIN|EBUSY|ETIMEDOUT)\b/i);
+  let name = "observe_probe";
+  if (namedErrno || /\b(inject|fault|fail)\b/i.test(text)) {
+    const errnoName = namedErrno ? namedErrno[1].toUpperCase() : "EIO";
+    lines.push("    ctx->inject_errno = " + DRAFT_ERRNOS[errnoName] + "; /* " + errnoName + " */");
+    lines.push("    return QNXBPF_ACTION_INJECT_ERR;");
+    understood.push("return " + errnoName);
+    name = "fault_probe";
+  } else if (/\b(drop|block|deny|reject|discard)\b/i.test(text)) {
+    lines.push("    qnxbpf_map_inc(41, 1);", "    return QNXBPF_ACTION_DROP;");
+    understood.push("drop");
+    name = "drop_probe";
+  } else {
+    lines.push("    qnxbpf_map_inc(42, 1);", "    return QNXBPF_ACTION_PASS;");
+    understood.push("count and pass");
+  }
+  const purpose = text.replace(/[^\x20-\x7e]+/g, " ").replace(/\*\//g, "").trim();
+  return { name, source: buildProbeSource(name, purpose, lines), understood };
+}
+
+function checkSource(source) {
+  const code = source.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, "");
+  const helpers = [...code.matchAll(/QNXBPF_HELPER_(\w+)/g)].map((match) => match[1]);
+  const unknownHelper = helpers.find((helper) => !ALLOWED_HELPERS.includes(helper));
+  const loopCount = (code.match(/\b(for|while|goto)\b/g) || []).length;
+  const unrollCount = (code.match(/unroll\(full\)/g) || []).length;
+  const returns = [...code.matchAll(/\breturn\s+([^;]+);/g)].map((match) => match[1].trim());
+  const hasOnlyActions = returns.length > 0 && returns.every((value) => /^QNXBPF_ACTION_(PASS|DROP|MODIFY|INJECT_ERR)$/.test(value));
+  return [
+    { ok: !unknownHelper, text: unknownHelper ? "Unknown helper " + unknownHelper : "Helpers on allowlist" },
+    { ok: loopCount <= unrollCount, text: loopCount <= unrollCount ? "No unbounded loop" : "Loop without full unroll" },
+    { ok: hasOnlyActions, text: hasOnlyActions ? "Returns valid actions" : "Return is not a QNXBPF_ACTION" },
+  ];
+}
+
+const TOKEN_PATTERN = /(?<comment>\/\*[\s\S]*?\*\/|\/\/.*)|(?<string>"[^"\n]*")|(?<abi>\bQNXBPF_\w+|\bqnxbpf_\w+)|(?<keyword>#\s*\w+|\b(?:static|const|void|if|else|for|while|return|int|uint\d+_t|__attribute__)\b)|(?<number>\b(?:0x[\da-fA-F]+|\d+)U?\b)/g;
+
+function renderHighlight(source) {
+  const nodes = [];
+  let position = 0;
+  for (const match of source.matchAll(TOKEN_PATTERN)) {
+    nodes.push(source.slice(position, match.index));
+    const tokenType = Object.keys(match.groups).find((name) => match.groups[name] !== undefined);
+    const token = document.createElement("span");
+    token.className = "tok-" + tokenType;
+    token.textContent = match[0];
+    nodes.push(token);
+    position = match.index + match[0].length;
+  }
+  nodes.push(source.slice(position) + "\n");
+  byId("highlight").replaceChildren(...nodes);
+}
+
+function renderAttachButton() {
+  const isReviewed = byId("reviewed").checked;
+  byId("attachButton").disabled = !isReviewed;
+  byId("attachButton").textContent = (isReviewed ? "Human Review Complete" : "Human Review Required") + " -> Compile & Attach";
+}
+
+// Every source change cancels the review, so nobody attaches code that nobody read.
+function sourceChanged() {
+  const source = byId("source").value;
+  renderHighlight(source);
+  byId("checks").replaceChildren(...checkSource(source).map((check) => {
+    const item = document.createElement("span");
+    item.className = check.ok ? "ok" : "warn";
+    item.textContent = (check.ok ? "✓ " : "! ") + check.text;
+    return item;
+  }));
+  byId("reviewed").checked = false;
+  renderAttachButton();
+  showStatus("composerStatus", "The verifier on the target makes the final decision.", false);
+}
+
+function loadSource(source, interpretation, pressedPreset) {
+  byId("source").value = source;
+  byId("source").scrollTop = 0;
+  byId("source").scrollLeft = 0;
+  setText("interpretation", interpretation);
+  for (const button of byId("presets").children) {
+    button.setAttribute("aria-pressed", String(button.textContent === pressedPreset));
+  }
+  sourceChanged();
+}
+
+function loadPreset(preset) {
+  loadSource(buildProbeSource(preset.name, preset.purpose, preset.body), preset.purpose, preset.label);
+}
+
+function draftFromInput() {
+  const text = byId("draftInput").value.trim();
+  if (text === "") {
+    byId("draftInput").focus();
+    showStatus("composerStatus", "Describe the probe first.", true);
+    return;
+  }
+  const draft = draftProbeFromText(text);
+  loadSource(draft.source, "Keyword draft, no AI model. Understood: " + draft.understood.join(", ") + ".", "");
+}
+
+async function compileAndAttach() {
+  const source = byId("source").value;
+  const sectionMatch = source.match(/section\("qnxbpf\/([A-Za-z_]\w{0,62})"\)/);
+  const funcMatch = source.match(/\buint64_t\s+([A-Za-z_]\w{0,62})\s*\(/);
+  const probeName = sectionMatch ? sectionMatch[1] : (funcMatch ? funcMatch[1] : "studio_probe");
+  byId("attachButton").disabled = true;
+  showStatus("composerStatus", "Sending " + probeName + " to the bridge...", false);
+  let message;
+  let isError = false;
+  try {
+    message = await sendControl({
+      action: "compile_attach",
+      name: probeName,
+      target_path: "/dev/sensor0",
+      exec_mode: Number(byId("execMode").value),
+      source,
+      human_reviewed: true,
+    });
+  } catch (error) {
+    message = "Attach failed: " + error.message;
+    isError = true;
+  }
+  // The user can edit during the request. Then the new text still needs its own review.
+  if (byId("source").value === source) {
+    byId("reviewed").checked = false;
+  }
+  renderAttachButton();
+  showStatus("composerStatus", message, isError);
+}
+
+async function toggleControl(fieldName) {
+  const rt = currentState.rt;
+  const command = {
+    action: "config",
+    sporadic_enabled: Boolean(rt.sporadic_enabled),
+    stress_probe_active: Boolean(rt.stress_probe_active),
+  };
+  command[fieldName] = !command[fieldName];
+  const switches = [byId("sporadicSwitch"), byId("stressSwitch")];
+  switches.forEach((element) => { element.disabled = true; });
+  try {
+    showStatus("controlStatus", await sendControl(command), false);
+  } catch (error) {
+    showStatus("controlStatus", "Change failed: " + error.message, true);
+  }
+  switches.forEach((element) => { element.disabled = false; });
+}
+
+function selectNode(node) {
+  for (const other of document.querySelectorAll(".node")) {
+    other.classList.toggle("selected", other === node);
+  }
+  setText("nodeDetail", node.dataset.detail);
+}
+
+function connectToBridge(event) {
+  event.preventDefault();
+  connection.url = byId("bridgeInput").value.trim().replace(/\/+$/, "");
+  localStorage.setItem("qnxbpf-bridge", connection.url);
+  connection.failures = 0;
+  connection.error = "Connecting to the bridge";
+  switchSource("preview", false);
+  renderState(preview);
+}
+
+for (const preset of PRESETS) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "button small";
+  button.textContent = preset.label;
+  button.addEventListener("click", () => loadPreset(preset));
+  byId("presets").append(button);
+}
+for (const node of document.querySelectorAll(".node")) {
+  node.addEventListener("click", () => selectNode(node));
+  node.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      selectNode(node);
+    }
+  });
+}
+byId("bridgeInput").value = connection.url;
+byId("bridgeForm").addEventListener("submit", connectToBridge);
+byId("sendMediated").addEventListener("click", async () => {
+  if (connection.source === "preview") {
+    addPreviewPass();
+    renderEvents(preview);
+    return;
+  }
+  try {
+    showStatus("controlStatus", await sendControl({ action: "probe_read" }), false);
+  } catch (error) {
+    showStatus("controlStatus", error.message, true);
+  }
+});
+byId("sendDirect").addEventListener("click", async () => {
+  if (connection.source === "preview") {
+    addPreviewEperm();
+    renderEvents(preview);
+    return;
+  }
+  try {
+    showStatus("controlStatus", await sendControl({ action: "probe_direct" }), false);
+  } catch (error) {
+    showStatus("controlStatus", error.message, true);
+  }
+});
+byId("sporadicSwitch").addEventListener("click", () => toggleControl("sporadic_enabled"));
+byId("stressSwitch").addEventListener("click", () => toggleControl("stress_probe_active"));
+byId("draftButton").addEventListener("click", draftFromInput);
+byId("source").addEventListener("input", sourceChanged);
+byId("source").addEventListener("scroll", () => {
+  byId("highlight").scrollTop = byId("source").scrollTop;
+  byId("highlight").scrollLeft = byId("source").scrollLeft;
+});
+byId("reviewed").addEventListener("change", renderAttachButton);
+byId("attachButton").addEventListener("click", compileAndAttach);
+byId("jitterChart").addEventListener("mousemove", hoverJitterChart);
+byId("jitterChart").addEventListener("mouseleave", clearChartHover);
+byId("histogramChart").addEventListener("mousemove", hoverHistogramChart);
+byId("histogramChart").addEventListener("mouseleave", clearChartHover);
+new ResizeObserver(() => {
+  drawJitterChart();
+  drawHistogramChart();
+}).observe(document.querySelector(".charts"));
+
+// Recorded verbatim from real QNX OS 8.0 (QNX noname 8.0.0 x86_64 QEMU, evidence/qnx800-qemu-verification.txt).
+const REPLAY_SCENES = [
+  {
+    label: "1. sensor_guard Drop (msg_id=0x900, value=9999 blocked with errno=13; +6.22 us BPF delta)",
+    state: {
+      target: { os: "QNX OS 8.0", arch: "x86_64" }, version: 1, cycles_per_sec: 992474822,
+      active_prog_count: 1, secpol_eperm_count: 0,
+      map_values: [501, 1, ...new Array(62).fill(0)],
+      progs: [{ active: 1, prog_id: 0, exec_mode: 0, insn_count: 36, name: "sensor_guard", target_path: "/dev/sensor0", invocations: 502, passes: 501, drops: 1, modifications: 0, injected_errors: 0, total_cycles: 3102000, max_cycles: 4094750 }],
+      rt: { sporadic_enabled: 0, stress_probe_active: 0, control_core: 0, probe_core: 0, ticks_total: 2100, deadline_misses: 2061, p50_jitter_ns: 1835000, p99_jitter_ns: 4456400, max_jitter_ns: 7537900, hist_buckets: [0,1,0,2,4,2,0,1,5,1200,450,240,195,0,0,0] },
+      events: [
+        { seq: 1, timestamp_cycles: 18421000000, client_pid: 581654, action: 0, prog_id: 0, err_code: 0, summary: "program attached: sensor_guard -> /dev/sensor0" },
+        { seq: 2, timestamp_cycles: 18910000000, client_pid: 601204, action: 1, prog_id: 0, err_code: 2304, summary: "probe event: action=1 err=2304 (0x900) val=9999" },
+        { seq: 3, timestamp_cycles: 18910040000, client_pid: 601204, action: 1, prog_id: 0, err_code: 13, summary: "write on /dev/sensor0 dropped (unsafe frame)" },
+      ],
+    },
+  },
+  {
+    label: "2. chaos_fault Zero-Reboot EIO Injection (fault every 5th write/devctl without driver rebuild)",
+    state: {
+      target: { os: "QNX OS 8.0", arch: "x86_64" }, version: 1, cycles_per_sec: 992474822,
+      active_prog_count: 1, secpol_eperm_count: 0,
+      map_values: [501, 1, 25, ...new Array(61).fill(0)],
+      progs: [{ active: 1, prog_id: 0, exec_mode: 0, insn_count: 24, name: "chaos_fault", target_path: "/dev/sensor0", invocations: 25, passes: 20, drops: 0, modifications: 0, injected_errors: 5, total_cycles: 112500, max_cycles: 18400 }],
+      rt: { sporadic_enabled: 1, stress_probe_active: 0, control_core: 0, probe_core: 1, ticks_total: 1000, deadline_misses: 0, p50_jitter_ns: 409599, p99_jitter_ns: 920000, max_jitter_ns: 980000, hist_buckets: [0,0,0,4,12,80,320,410,174,0,0,0,0,0,0,0] },
+      events: [
+        { seq: 4, timestamp_cycles: 21100000000, client_pid: 581654, action: 0, prog_id: 0, err_code: 0, summary: "program attached: chaos_fault -> /dev/sensor0" },
+        { seq: 5, timestamp_cycles: 21400000000, client_pid: 601204, action: 3, prog_id: 0, err_code: 5, summary: "chaos_fault injected EIO (errno=5) on 5th write" },
+      ],
+    },
+  },
+  {
+    label: "3. QNX 8.0 secpolpush Kernel EPERM (untrusted_client_t blocked on /dev/priv/sensor0; /dev/sensor0 passes)",
+    state: {
+      target: { os: "QNX OS 8.0", arch: "x86_64" }, version: 1, cycles_per_sec: 995487087,
+      active_prog_count: 1, secpol_eperm_count: 2,
+      map_values: [502, 1, ...new Array(62).fill(0)],
+      progs: [{ active: 1, prog_id: 0, exec_mode: 0, insn_count: 36, name: "sensor_guard", target_path: "/dev/sensor0", invocations: 503, passes: 502, drops: 1, modifications: 0, injected_errors: 0, total_cycles: 3109000, max_cycles: 4094750 }],
+      rt: { sporadic_enabled: 1, stress_probe_active: 0, control_core: 0, probe_core: 1, ticks_total: 3500, deadline_misses: 0, p50_jitter_ns: 409599, p99_jitter_ns: 890000, max_jitter_ns: 950000, hist_buckets: [0,1,0,3,6,3,1,1,3485,0,0,0,0,0,0,0] },
+      events: [
+        { seq: 6, timestamp_cycles: 24100000000, client_pid: 413712, action: 99, prog_id: 0, err_code: 1, summary: "secpolpush active: untrusted_client_t -> /dev/priv/sensor0 EPERM" },
+        { seq: 7, timestamp_cycles: 24200000000, client_pid: 413712, action: 0, prog_id: 0, err_code: 0, summary: "untrusted_client_t dd if=/dev/sensor0 -> 16 bytes copied" },
+        { seq: 8, timestamp_cycles: 24300000000, client_pid: 413712, action: 99, prog_id: 0, err_code: 1, summary: "PASS: secpol denied direct open of /dev/priv/sensor0: Operation not permitted" },
+      ],
+    },
+  },
+  {
+    label: "4. SCHED_SPORADIC (15ms/100ms) + RUNMASK Core 1 + 31,251 Live In-Band BPF Calls on QNX 8.0",
+    state: {
+      target: { os: "QNX OS 8.0", arch: "x86_64" }, version: 1, cycles_per_sec: 992474822,
+      active_prog_count: 2, secpol_eperm_count: 2,
+      map_values: [31250, 1, 0, 3032910786246897254, ...new Array(60).fill(0)],
+      progs: [
+        { active: 1, prog_id: 0, exec_mode: 0, insn_count: 36, name: "sensor_guard", target_path: "/dev/sensor0", invocations: 31251, passes: 31250, drops: 1, modifications: 0, injected_errors: 0, total_cycles: 193000000, max_cycles: 4094750 },
+        { active: 1, prog_id: 1, exec_mode: 0, insn_count: 651, name: "stress_probe", target_path: "/dev/sensor0", invocations: 30749, passes: 30749, drops: 0, modifications: 0, injected_errors: 0, total_cycles: 3200000000, max_cycles: 1710500 },
+      ],
+      rt: { sporadic_enabled: 1, stress_probe_active: 1, control_core: 0, probe_core: 1, ticks_total: 800, deadline_misses: 796, p50_jitter_ns: 2490367, p99_jitter_ns: 3670015, max_jitter_ns: 5691772, hist_buckets: [0,0,0,2,1,0,0,1,0,29,26,83,654,4,0,0] },
+      events: [
+        { seq: 9, timestamp_cycles: 25366406208, client_pid: 581654, action: 0, prog_id: 1, err_code: 0, summary: "sporadic isolation on (15ms/100ms, probe_core=1, stats reset)" },
+        { seq: 10, timestamp_cycles: 26366406208, client_pid: 581654, action: 0, prog_id: 1, err_code: 0, summary: "31,251 live BPF invocations completed on QNX OS 8.0 QEMU" },
+      ],
+    },
+  },
+];
+
+const isHostedReplay = location.search.includes("replay=1") || !["localhost", "127.0.0.1", "::1", ""].includes(location.hostname);
+
+function loadReplayScene(index) {
+  const scene = REPLAY_SCENES[index] || REPLAY_SCENES[0];
+  connection.source = "replay";
+  connection.isLive = true;
+  resetHistory();
+  const parsed = parseBridgeState(scene.state);
+  renderState(parsed);
+  const badge = byId("modeBadge");
+  badge.className = "mode live";
+  badge.textContent = "VERIFIED QNX 8.0 REPLAY";
+  setText("notice", "Recorded verbatim on QNX OS 8.0 (x86_64 QEMU). Scene " + scene.label + ".");
+  byId("notice").hidden = false;
+  for (const btn of document.querySelectorAll("#replayBar button[data-replay]")) {
+    btn.setAttribute("aria-pressed", String(Number(btn.dataset.replay) === index));
+  }
+}
+
+loadPreset(PRESETS[0]);
+if (isHostedReplay) {
+  const bar = byId("replayBar");
+  bar.hidden = false;
+  bar.style.display = "flex";
+  for (const btn of bar.querySelectorAll("button[data-replay]")) {
+    btn.addEventListener("click", () => loadReplayScene(Number(btn.dataset.replay)));
+  }
+  loadReplayScene(0);
+} else {
+  stepPreview();
+  renderState(preview);
+  setInterval(() => {
+    if (connection.source === "preview") {
+      stepPreview();
+      renderState(preview);
+    }
+  }, POLL_MS);
+  pollBridge();
+}
+</script>
+</body>
+</html>

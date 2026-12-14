@@ -286,26 +286,38 @@ th { font: 600 12px/1.4 var(--mono); text-transform: uppercase; letter-spacing: 
 .key-row { display: flex; flex-wrap: wrap; gap: 20px; font: 12.5px/1.4 var(--mono); color: var(--muted); }
 .key-row b { display: inline-block; width: 11px; height: 11px; margin-right: 6px; border: 1px solid var(--line); vertical-align: -1px; }
 
-.skill-map {
+.plant-box {
   margin-top: 22px;
-  padding-top: 16px;
+  padding: 14px 12px 12px;
   border-top: 1px solid var(--line);
-  font: 12px/1.65 var(--mono);
+  text-align: center;
+  font: 12px/1.45 var(--sans);
   color: var(--muted);
 }
-.skill-map strong {
+.plant-box strong {
   display: block;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
   color: var(--ink);
-  font-size: 11.5px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font: 600 12px/1.3 var(--sans);
 }
-.skill-map pre {
-  margin: 0;
-  font: 11.5px/1.6 var(--mono);
+.plant-box svg {
+  display: block;
+  margin: 6px auto 6px;
+  width: 96px;
+  height: 96px;
+}
+.plant-box svg .stage {
+  transition: opacity 0.25s ease, transform 0.25s ease;
+  transform-origin: 48px 74px;
+}
+.plant-box .plant-meta {
+  font: 11.5px/1.4 var(--mono);
   color: var(--ink);
-  white-space: pre;
+}
+.plant-box .plant-hint {
+  margin: 4px 0 0;
+  font: 11.5px/1.4 var(--sans);
+  color: var(--muted);
 }
 .lab-box {
   margin: 24px 0;
@@ -397,9 +409,47 @@ html:not(.js) .needs-js { display: none; }
   <li><a href="#step-7"><span class="num">7</span><span class="label">Real-time isolation<small>30 min</small></span></a></li>
   <li><a href="#step-8"><span class="num">8</span><span class="label">Telemetry to QNX-BPF Studio<small>20 min</small></span></a></li>
 </ol>
-<div class="skill-map needs-js" aria-live="polite">
-  <strong>Socratic Skill Map</strong>
-  <pre id="skill-map-pre"></pre>
+<div class="plant-box needs-js" aria-live="polite">
+  <strong>Lab Plant</strong>
+  <svg id="plant-svg" viewBox="0 0 96 96" role="img" aria-label="Lab plant growth">
+    <!-- Terracotta/ink pot (always visible) -->
+    <path d="M28 74 H68 L62 90 H34 Z" fill="none" stroke="var(--ink)" stroke-width="1.8" stroke-linejoin="round"/>
+    <path d="M25 70 H71 V74 H25 Z" fill="var(--surface)" stroke="var(--ink)" stroke-width="1.8" stroke-linejoin="round"/>
+    <!-- Stage 0: seed -->
+    <ellipse class="stage" data-min="0" cx="48" cy="67" rx="4" ry="2.5" fill="var(--good)"/>
+    <!-- Stage 1: tiny sprout -->
+    <g class="stage" data-min="1">
+      <path d="M48 70 Q48 61 48 56" fill="none" stroke="var(--good)" stroke-width="2" stroke-linecap="round"/>
+      <path d="M48 58 Q40 53 38 57 Q41 62 48 59" fill="var(--good)" opacity="0.85"/>
+    </g>
+    <!-- Stage 2: second leaf -->
+    <g class="stage" data-min="2">
+      <path d="M48 56 Q48 48 48 44" fill="none" stroke="var(--good)" stroke-width="2" stroke-linecap="round"/>
+      <path d="M48 51 Q57 45 60 50 Q56 55 48 52" fill="var(--good)" opacity="0.9"/>
+    </g>
+    <!-- Stage 3: fuller leaves -->
+    <g class="stage" data-min="3">
+      <path d="M48 44 Q48 36 48 32" fill="none" stroke="var(--good)" stroke-width="2" stroke-linecap="round"/>
+      <path d="M48 41 Q36 35 33 41 Q38 47 48 43" fill="var(--good)" opacity="0.9"/>
+      <path d="M48 37 Q59 31 63 37 Q58 43 48 39" fill="var(--good)" opacity="0.9"/>
+    </g>
+    <!-- Stage 4: flower bud -->
+    <g class="stage" data-min="4">
+      <path d="M48 32 Q48 25 48 22" fill="none" stroke="var(--good)" stroke-width="2" stroke-linecap="round"/>
+      <circle cx="48" cy="20" r="4.5" fill="var(--warn-line)"/>
+    </g>
+    <!-- Stage 5: full bloom -->
+    <g class="stage" data-min="5">
+      <circle cx="48" cy="13" r="4" fill="var(--warn-line)" opacity="0.85"/>
+      <circle cx="55" cy="18" r="4" fill="var(--warn-line)" opacity="0.85"/>
+      <circle cx="52" cy="25" r="4" fill="var(--warn-line)" opacity="0.85"/>
+      <circle cx="44" cy="25" r="4" fill="var(--warn-line)" opacity="0.85"/>
+      <circle cx="41" cy="18" r="4" fill="var(--warn-line)" opacity="0.85"/>
+      <circle cx="48" cy="20" r="3.5" fill="var(--ink)"/>
+    </g>
+  </svg>
+  <div class="plant-meta" id="plant-meta">Stage 0 / 5 - Seed</div>
+  <p class="plant-hint" id="plant-hint">Correct answers grow it. Wrong answers shrink it.</p>
 </div>
 </nav>
 <main id="content">
@@ -1744,13 +1794,6 @@ rm -f /tmp/telemetry /tmp/mediator /tmp/sensor /tmp/read_sensor /tmp/rt_isolatio
     previousButton.disabled = index === 0;
     nextButton.disabled = index === steps.length - 1;
     saveSetting("qnxbpf-step", String(index + 1));
-    if (typeof skillState === "object") {
-      const stepLvl = Math.min(5, Math.ceil(((index + 1) * 5) / steps.length));
-      if (stepLvl > (skillState.reading || 0)) {
-        skillState.reading = stepLvl;
-        renderSkillMap();
-      }
-    }
     if (moveFocus) {
       window.scrollTo(0, 0);
       steps[index].querySelector("h2").focus({ preventScroll: true });
@@ -1813,52 +1856,42 @@ rm -f /tmp/telemetry /tmp/mediator /tmp/sensor /tmp/read_sensor /tmp/rt_isolatio
   });
   selectTarget(loadSetting("qnxbpf-target") === "aarch64le" ? "aarch64le" : "x86_64");
 
-  /* Socratic Skill Map (persisted in localStorage; earned by solving labs and checks) */
-  const SKILLS = [
-    { key: "verifier", label: "Verifier  " },
-    { key: "secpol",   label: "secpol    " },
-    { key: "isolation",label: "RT Isolat." },
-    { key: "reading",  label: "Steps Done" },
-  ];
-  let skillState = { verifier: 0, secpol: 0, isolation: 0, reading: 1 };
-  try {
-    const savedSkills = JSON.parse(loadSetting("qnxbpf-skills") || "null");
-    if (savedSkills && typeof savedSkills === "object") {
-      skillState = Object.assign(skillState, savedSkills);
-    }
-  } catch (e) { /* ignore */ }
+  /* Lab Plant: grows on each correct check (+1), shrinks on each wrong check (-1). */
+  const PLANT_NAMES = ["Seed", "Sprout", "Seedling", "Leafy Stem", "Flower Bud", "Full Bloom"];
+  let plantStage = Math.max(0, Math.min(5, Number(loadSetting("qnxbpf-plant")) || 0));
 
-  function renderSkillMap() {
-    const pre = document.getElementById("skill-map-pre");
-    if (!pre) { return; }
-    const total = SKILLS.reduce((acc, s) => acc + Math.min(5, skillState[s.key] || 0), 0);
-    const pct = Math.round((total / (SKILLS.length * 5)) * 100);
-    const lines = ["Mastery: " + pct + "%"];
-    SKILLS.forEach(function (s) {
-      const lvl = Math.min(5, skillState[s.key] || 0);
-      lines.push(s.label + " [" + "\u2588".repeat(lvl) + "\u2591".repeat(5 - lvl) + "] " + lvl + "/5");
+  function renderPlant(note) {
+    const svg = document.getElementById("plant-svg");
+    const meta = document.getElementById("plant-meta");
+    const hint = document.getElementById("plant-hint");
+    if (!svg || !meta) { return; }
+    svg.querySelectorAll(".stage").forEach(function (el) {
+      const min = Number(el.dataset.min);
+      el.style.opacity = plantStage >= min ? "1" : "0";
+      el.style.transform = plantStage >= min ? "scale(1)" : "scale(0.6)";
     });
-    pre.textContent = lines.join("\n");
-    saveSetting("qnxbpf-skills", JSON.stringify(skillState));
+    meta.textContent = "Stage " + plantStage + " / 5 - " + PLANT_NAMES[plantStage];
+    if (note && hint) { hint.textContent = note; }
+    saveSetting("qnxbpf-plant", String(plantStage));
   }
-  function bumpSkill(key, amount) {
-    skillState[key] = Math.min(5, (skillState[key] || 0) + amount);
-    renderSkillMap();
+  function growPlant() {
+    plantStage = Math.min(5, plantStage + 1);
+    renderPlant(plantStage === 5 ? "Full bloom! You mastered the lab." : "Nice! Your plant grew.");
   }
-  renderSkillMap();
+  function shrinkPlant() {
+    plantStage = Math.max(0, plantStage - 1);
+    renderPlant(plantStage === 0 ? "Back to a seed - try again!" : "Oops! Your plant shrank a little.");
+  }
+  renderPlant();
 
   /* Quizzes */
   document.querySelectorAll(".quiz").forEach(function (quiz) {
-    let earned = false;
     quiz.addEventListener("change", function (event) {
       const isCorrect = event.target.value === quiz.dataset.answer;
       const result = quiz.querySelector("output");
       result.className = isCorrect ? "good" : "bad";
       result.textContent = isCorrect ? "Correct. " + quiz.dataset.why : "Not quite - check the contradiction and try again.";
-      if (isCorrect && !earned) {
-        earned = true;
-        bumpSkill(quiz.dataset.skill || "isolation", 2);
-      }
+      if (isCorrect) { growPlant(); } else { shrinkPlant(); }
     });
   });
 
@@ -1948,7 +1981,7 @@ rm -f /tmp/telemetry /tmp/mediator /tmp/sensor /tmp/read_sensor /tmp/rt_isolatio
       const ok = predPass === p.pass;
       vlabOut.className = "lab-out " + (ok ? "good" : "bad");
       vlabOut.textContent = (ok ? "Prediction matched. " : "Prediction missed. ") + p.reason;
-      if (ok) { bumpSkill("verifier", 1); }
+      if (ok) { growPlant(); } else { shrinkPlant(); }
     }
     document.getElementById("vlab-predict-pass").addEventListener("click", () => checkVlab(true));
     document.getElementById("vlab-predict-reject").addEventListener("click", () => checkVlab(false));
@@ -1991,7 +2024,7 @@ rm -f /tmp/telemetry /tmp/mediator /tmp/sensor /tmp/read_sensor /tmp/rt_isolatio
         const ok = btn.dataset.spred === actual;
         slabOut.className = "lab-out " + (ok ? "good" : "bad");
         slabOut.textContent = (ok ? "Correct (" + actual + "). " : "Not quite - actual verdict is " + actual + ". ") + why;
-        if (ok) { bumpSkill("secpol", 2); }
+        if (ok) { growPlant(); } else { shrinkPlant(); }
       });
     });
   }

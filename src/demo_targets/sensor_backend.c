@@ -140,9 +140,16 @@ static int serve_sensor(void)
     /* A second barrier behind secpol: only the owner can open the device. */
     iofunc_attr_init(&attr, S_IFNAM | 0600, NULL, NULL);
 
-    dispatch_t *dispatch = dispatch_create();
-    if (dispatch == NULL) {
+    /* Fixed priority prevents high-priority probe workers from boosting the driver. */
+    int chid = ChannelCreate(_NTO_CHF_FIXED_PRIORITY);
+    if (chid == -1) {
         return errno;
+    }
+    dispatch_t *dispatch = dispatch_create_channel(chid, 0);
+    if (dispatch == NULL) {
+        int saved = errno;
+        ChannelDestroy(chid);
+        return saved;
     }
     resmgr_attr_t attributes;
     memset(&attributes, 0, sizeof(attributes));

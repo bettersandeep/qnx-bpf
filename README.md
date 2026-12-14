@@ -74,7 +74,7 @@ All components are merged on `main`, cross-compiled with zero warnings on **QNX 
 | QNX 8.0 security policy | `secpol/qnxbpf.secpol` | Verified live on QNX OS 8.0 (`secpolpush` + real kernel `EPERM` on `/dev/priv/sensor0`) |
 | Standard eBPF C filters & CLI | `bpf_progs/`, `cli/qnxbpf.py` | Verified with `clang 18 -target bpf` (4/4 filters, 32/32 CLI tests, 9/9 E2E tests with 0 TSan races) |
 | QNX-BPF Studio web dashboard | `studio/index.html`, `studio/server.py` | Verified (live bridge + honest preview mode) |
-| Interactive QNX 8.0 Codelab | `codelab/index.html`, `docs/QNX-PORTING-NOTES.md` | Complete 8-step standalone Codelab ($3,500 bonus track) |
+| Interactive QNX 8.0 Codelab | `codelab/index.html`, `docs/QNX-PORTING-NOTES.md` | Complete 8-step standalone QNX 8.0 Codelab (`https://qnx-bpf.bettersandeep.com/`) |
 
 ## QNX 8.0 Evidence Map
 
@@ -82,21 +82,20 @@ This table maps each QNX OS 8.0 primitive directly to the production source file
 
 | QNX 8.0 primitive | Why we use it | Production source |
 |---|---|---|
-| `resmgr_attach()`, `dispatch_*()` | Own `/dev/qnx-bpf` and `/dev/sensor0` | `src/bpfd/bpfd_main.c:807` (`attach_device`) |
-| `resmgr_attach()` on a private path | Serve `/dev/priv/sensor0` | `src/demo_targets/sensor_backend.c:151` (`main`) |
-| `iofunc_func_init()`, `iofunc_attr_init()` | Supply standard POSIX behavior | `src/bpfd/bpfd_main.c:856-860`, `src/demo_targets/sensor_backend.c:136` |
-| `iofunc_read_verify()`, `MsgReply()` | Validate and answer mediated reads | `src/bpfd/bpfd_main.c:701` (`sensor_io_read`), `src/demo_targets/sensor_backend.c:79` |
-| `iofunc_devctl_default()`, `devctl()` codes | Control `/dev/qnx-bpf` and mediate `devctl` | `src/bpfd/bpfd_main.c:678,751`, `include/qnxbpf_abi.h:168-172` |
-| `MsgSendv()` | Carry device/control I/O between processes | `src/bpfd/bpfd_shm.c:322` (`bpfd_dev_devctl`) |
-| `secpol`, `secpolcompile`, `secpolpush` | Make private-path mediation mandatory | `secpol/qnxbpf.secpol` (compiles to 880-byte `secpol.bin`) |
-| `SCHED_SPORADIC` | Bound eBPF probe worker CPU budget | `src/bpfd/bpfd_main.c:356` (`schedule_probe_workers`) |
-| `SCHED_FIFO` | Run 1 kHz control loop at real-time priority | `src/demo_targets/rt_control_loop.c:202` (`configure_realtime_thread`) |
-| `ThreadCtl(_NTO_TCTL_RUNMASK)` | Pin control loop (Core 0) and probes (Core 1) | `src/bpfd/bpfd_main.c:382`, `src/demo_targets/rt_control_loop.c:187` |
-| `CLOCK_THREAD_CPUTIME_ID` | Measure per-invocation probe CPU time | `src/bpfd/bpfd_main.c:166` (`thread_cpu_ns`) |
-| `ClockCycles()`, `SYSPAGE_ENTRY(qtime)` | Nanosecond-resolution timing on target | `src/vm/qnxbpf_vm.c:46`, `src/bpfd/bpfd_shm.c:38` |
-| `shm_open()`, `/dev/shmem/qnxbpf_maps` | Lock-free seqlock telemetry & BPF maps | `src/bpfd/bpfd_shm.c:103,131` (`bpfd_shm_create`, `bpfd_shm_open`) |
-| `PROCMGR_AID_PROT_EXEC`, `mprotect()` | Keep W^X in JIT mode with safe fallback | `src/vm/qnxbpf_vm.c:96` (`prepare_jit`) |
-| `msync(MS_INVALIDATE_ICACHE)` | Flush AArch64 I-cache on BCM2712 | `src/vm/qnxbpf_vm.c:75` (`qnxbpf_invalidate_icache`) |
+| `resmgr_attach()`, `dispatch_*()` | Own `/dev/qnx-bpf` and `/dev/sensor0` | `src/bpfd/bpfd_main.c` (`mount_device`) |
+| `resmgr_attach()` + `_NTO_CHF_FIXED_PRIORITY` | Serve `/dev/priv/sensor0` without priority inheritance leaks | `src/demo_targets/sensor_backend.c` (`serve_sensor`) |
+| `iofunc_func_init()`, `iofunc_attr_init()` | Supply standard POSIX behavior | `src/bpfd/bpfd_main.c`, `src/demo_targets/sensor_backend.c` |
+| `iofunc_read_verify()`, `MsgReply()` | Validate and answer mediated reads | `src/bpfd/bpfd_main.c` (`sensor_io_read`), `src/demo_targets/sensor_backend.c` |
+| `iofunc_devctl_default()`, `devctl()` codes | Control `/dev/qnx-bpf` and mediate `devctl` | `src/bpfd/bpfd_main.c` (`control_io_devctl`), `include/qnxbpf_abi.h` |
+| `MsgSendv()` | Carry device/control I/O between processes | `src/bpfd/bpfd_shm.c` (`bpfd_dev_devctl`) |
+| `secpol`, `secpolcompile`, `secpolpush` | Make private-path mediation mandatory | `secpol/qnxbpf.secpol` (verified live on QNX 8.0 with `EPERM`) |
+| `SCHED_SPORADIC` | Bound eBPF probe worker CPU budget | `src/bpfd/bpfd_main.c` (`schedule_probe_workers`) |
+| `SCHED_FIFO` | Run 1 kHz control loop at real-time priority | `src/demo_targets/rt_control_loop.c` (`become_real_time`) |
+| `ThreadCtl(_NTO_TCTL_RUNMASK)` | Pin control loop (Core 0) and probes (Core 1) | `src/bpfd/bpfd_main.c`, `src/demo_targets/rt_control_loop.c` |
+| `CLOCK_THREAD_CPUTIME_ID` | Measure per-invocation probe CPU time | `src/bpfd/bpfd_main.c` (`thread_cpu_ns`) |
+| `ClockCycles()`, `SYSPAGE_ENTRY(qtime)` | Nanosecond-resolution timing on target | `src/vm/qnxbpf_vm.c`, `src/bpfd/bpfd_shm.c` |
+| `shm_open()`, `/dev/shmem/qnxbpf_maps` | Lock-free seqlock telemetry & BPF maps | `src/bpfd/bpfd_shm.c` (`bpfd_shm_create`, `bpfd_shm_open`) |
+| `msync(MS_INVALIDATE_ICACHE)` | Reserved W^X I-cache flush helper (interpreter active by default) | `src/vm/qnxbpf_vm.c` (`flush_instruction_cache`) |
 | `qcc` (`x86_64` and `aarch64le`) | Cross-compile for QEMU and Raspberry Pi 5 | `toolchain/qnx-x86_64.cmake`, `toolchain/qnx-aarch64le.cmake` |
 
 qnx-bpf does not use the adaptive partitioning scheduler.
@@ -199,25 +198,23 @@ Measured natively on **QNX OS 8.0** (`QNX noname 8.0.0 2026/10/30-09:10:05EDT x8
 nrw-------  1 root root     0 /dev/priv/sensor0
 nrw-------  1 root root     0 /dev/qnx-bpf
 nrw-rw-rw-  1 root root     0 /dev/sensor0
-nrw-rw-r--  3 root root 21472 /dev/shmem/qnxbpf_maps
+nrw-r--r--  3 root root 21472 /dev/shmem/qnxbpf_maps
 ```
 
-`pidin` confirms `qnx-bpfd` runs with 3 native QNX resource-manager threads in `RECEIVE` state, and sequential reads on `/dev/sensor0` return mediated sensor frames with 64-bit QNX `ClockCycles()` timestamps.
+Full verbatim QNX OS 8.0 console logs are committed in [evidence/qnx800-qemu-verification.txt](evidence/qnx800-qemu-verification.txt).
 
-### 2. eBPF VM Verification & `ClockCycles()` Microbenchmark (`test_qnxbpf_vm`)
+### 2. eBPF VM Verification, Direct vs Mediated Latency, and Live `secpol` (`x86_64` QEMU)
 
-- **Test checks:** `1122 checks, 0 failed`
-- **Random fuzzing:** `5919 of 200000` random programs passed static verification and executed cleanly on QNX OS 8.0.
-- **100,000-invocation benchmark (W^X interpreter, QNX OS 8.0 QEMU x86_64):**
+- **VM + Verifier suite (`test_qnxbpf_vm` on QNX OS 8.0):** `1168 checks, 0 failed`; `5,919 of 200,000` random 12-instruction programs passed verification and ran cleanly (the rest were rejected by the verifier).
+- **Direct vs Mediated IPC latency (500 reads on QNX OS 8.0 QEMU):**
+  - Direct `/dev/priv/sensor0`: **64.25 us/read**
+  - Mediated `/dev/sensor0` (no eBPF): **133.74 us/read** (`+69.49 us` IPC hop under QEMU TCG)
+  - Mediated `/dev/sensor0` (`sensor_guard.bpf.o`, 36 insns): **139.96 us/read** (**`+6.22 us` eBPF VM delta**)
+- **Live `sensor_guard` write filtering on QNX OS 8.0:** safe frame (`msg_id=0x100, value=500`) returned `8` bytes (`map[0]` incremented); unsafe frame (`msg_id=0x900, value=9999`) returned `-1` (`errno=13`, `map[1]` incremented).
+- **Live `secpol` enforcement (`secpolpush /proc/boot/secpol.bin`, `rc=0`):** `on -T untrusted_client_t -u 1000:1000 rt_control_loop -b` returned `Operation not permitted` (`EPERM`) on `/dev/priv/sensor0`, while `dd if=/dev/sensor0` succeeded (`16 bytes copied`).
+- **Host CI verification (Ubuntu 24.04 Docker simulation):** 1,168/1,168 VM checks (Release + ASan/UBSan), 32/32 CLI tests, and 9/9 multi-process E2E tests pass under ThreadSanitizer with **0 data races**.
 
-| Workload | Instructions | Cycles / op | Latency / op |
-|---|---:|---:|---:|
-| Minimal return | 2 | 318.43 | 326.45 ns |
-| Payload filter | 5 | 433.74 | 437.78 ns |
-| Map increment helper | 4 | 391.44 | 394.52 ns |
-| Bounded heavy compute | 1000 | 26,047.24 | 26,248.96 ns |
-
-*(Note: QEMU TCG emulation adds host-scheduler jitter to `rt_control_loop`; bare-metal Raspberry Pi 5 BCM2712 jitter measurements are run directly on Pi 5 hardware using the `aarch64le` binaries built with `toolchain/qnx-aarch64le.cmake`.)*
+*(Honest hardware note: `aarch64le` binaries cross-compile cleanly with `QCC 12.2.0` and 0 warnings, but have not been run on physical Raspberry Pi 5 hardware. Under QEMU TCG emulation, host timer jitter adds ~1.7-3.7 ms to 1 ms virtual ticks; QEMU proves functional `SCHED_SPORADIC` + `RUNMASK` + mode-reset + 31,251 live BPF calls, while sub-100 us hard-RT jitter isolation requires bare-metal QNX 8.0 hardware.)*
 
 ### 3. Standard `clang -target bpf` Filters Verified (Clang 18.1.3)
 

@@ -704,19 +704,24 @@ static int probe_direct_access(char *detail, size_t detail_size)
     int fd = bpfd_dev_open(QNXBPF_PRIV_SENSOR_PATH);
     if (fd == -1) {
         int err = errno;
-        if (err == EPERM || err == EACCES) {
+        if (err == EPERM) {
             qnxbpf_shm_state_t *state = get_shared_state();
             if (state != NULL && shared_state_is_writable) {
                 pthread_rwlock_wrlock(&shm_local_lock);
                 uint64_t held = bpfd_shm_write_lock(state);
-                state->secpol_eperm_count++;
                 bpfd_shm_append_event(state, (uint32_t)getpid(), QNXBPF_ACTION_SECPOL_EPERM, 0U,
                                       err, "direct open /dev/priv/sensor0 denied by secpol");
                 bpfd_shm_write_unlock(state, held);
                 pthread_rwlock_unlock(&shm_local_lock);
             }
-            snprintf(detail, detail_size, "direct open %s denied (%s)", QNXBPF_PRIV_SENSOR_PATH,
-                     strerror(err));
+            snprintf(detail, detail_size, "direct open %s denied by secpol (%s)",
+                     QNXBPF_PRIV_SENSOR_PATH, strerror(err));
+            return 0;
+        }
+        if (err == EACCES) {
+            snprintf(detail, detail_size,
+                     "direct open %s denied by file mode (%s, not secpol EPERM)",
+                     QNXBPF_PRIV_SENSOR_PATH, strerror(err));
             return 0;
         }
         snprintf(detail, detail_size, "direct open %s failed: %s", QNXBPF_PRIV_SENSOR_PATH,

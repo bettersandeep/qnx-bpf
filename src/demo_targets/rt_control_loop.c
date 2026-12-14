@@ -108,16 +108,22 @@ static void record_jitter(jitter_stats_t *stats, uint64_t jitter_ns, uint64_t de
  * fields and the bridge owns the stress flag. Returns false if another writer
  * has the lock: the loop must not wait for it, so the caller tries again later.
  */
-static bool try_publish(qnxbpf_shm_state_t *state, const jitter_stats_t *stats)
+static bool try_publish(qnxbpf_shm_state_t *state, jitter_stats_t *stats,
+                        uint32_t *last_sporadic, uint32_t *last_stress)
 {
-    uint64_t p50_ns = percentile(stats, 50);
-    uint64_t p99_ns = percentile(stats, 99);
-
     uint64_t held;
     if (!bpfd_shm_try_write_lock(state, &held)) {
         return false;
     }
     qnxbpf_rt_metrics_t *rt = &state->rt;
+    if (rt->sporadic_enabled != *last_sporadic || rt->stress_probe_active != *last_stress) {
+        *last_sporadic = rt->sporadic_enabled;
+        *last_stress = rt->stress_probe_active;
+        memset(stats, 0, sizeof(*stats));
+    }
+    uint64_t p50_ns = stats->ticks > 0 ? percentile(stats, 50) : 0;
+    uint64_t p99_ns = stats->ticks > 0 ? percentile(stats, 99) : 0;
+
     rt->control_core = CONTROL_CORE;
     rt->ticks_total = stats->ticks;
     rt->deadline_misses = stats->misses;
@@ -276,18 +282,22 @@ static int run_control_loop(const loop_config_t *config)
     become_real_time(config->priority);
 
     bool publish_is_due = false;
+    uint64_t total_ticks = 0;
+    uint32_t last_sporadic = state->rt.sporadic_enabled;
+    uint32_t last_stress = state->rt.stress_probe_active;
     uint64_t wake_ns = monotonic_ns() + PERIOD_NS;
-    while (config->duration_ticks == 0 || stats.ticks < config->duration_ticks) {
+    while (config->duration_ticks == 0 || total_ticks < config->duration_ticks) {
         uint64_t jitter_ns = sleep_and_measure_jitter(wake_ns);
         record_jitter(&stats, jitter_ns, config->deadline_ns);
+        total_ticks++;
 
         /* After a long delay, skip the lost periods and do not run in a burst. */
         wake_ns += PERIOD_NS * (1U + jitter_ns / PERIOD_NS);
 
-        if (stats.ticks % PUBLISH_EVERY_TICKS == 0) {
+        if (total_ticks % PUBLISH_EVERY_TICKS == 0) {
             publish_is_due = true;
         }
-        if (publish_is_due && try_publish(state, &stats)) {
+        if (publish_is_due && try_publish(state, &stats, &last_sporadic, &last_stress)) {
             publish_is_due = false;
         }
     }

@@ -937,7 +937,7 @@ def request_ai_draft(rule):
         response = request_json(
             "https://api.anthropic.com/v1/messages",
             {
-                "model": os.environ.get("ANTHROPIC_MODEL") or "claude-sonnet-4-20250514",
+                "model": os.environ.get("ANTHROPIC_MODEL") or "claude-sonnet-4-6",
                 "max_tokens": 16000,
                 "messages": messages,
             },
@@ -1027,7 +1027,7 @@ def run_feature(args):
         "qnx-bpf runtime features (bpftool-style capability matrix):",
         f"  max_insns:      {MAX_INSNS}",
         f"  max_prog_bytes: {MAX_PROG_BYTES}",
-        f"  exec_modes:     {', '.join(EXEC_MODES.keys())}",
+        "  exec_modes:     interpreter (W^X default; JIT codegen reserved)",
         "  helpers:        " + ", ".join(f"{k}:{v}" for k, v in sorted(HELPER_NAMES.items())),
         "  isolation:      QNX secpol mandatory mediation + SCHED_SPORADIC + RUNMASK",
     ]

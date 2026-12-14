@@ -1,0 +1,98 @@
+# QNX OS 8.0 Live Verification Evidence (x86_64 QEMU)
+
+Target: QNX noname 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
+Toolchain: QNX SDP 8.0 (QCC 12.2.0, secpolcompile) + Ubuntu clang 18.1.3 (-target bpf)
+Note: Software-emulated QEMU TCG (no KVM) adds ~1.7-3.7 ms host-timer jitter to 1 ms virtual ticks.
+Sub-100 us hard-RT jitter proofs require bare-metal QNX 8.0 hardware (e.g., Raspberry Pi 5).
+
+====================================================================
+1. VM + Verifier Suite on Real QNX OS 8.0
+====================================================================
+# uname -a
+QNX noname 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
+
+# /data/qnxbpf/test_qnxbpf_vm; echo rc=$?
+random programs: 5919 of 200000 passed the verifier and ran
+benchmark: 100000 invocations, cycle counter at 992474822 Hz (not the CPU clock)
+  minimal                        2 insns     581.40 cycles/op     597.16 ns/op
+  payload filter                 5 insns    1029.03 cycles/op    1037.26 ns/op
+  map increment                  4 insns     871.77 cycles/op     878.49 ns/op
+  1000 instructions            1000 insns  105795.31 cycles/op  106597.60 ns/op
+1168 checks, 0 failed
+rc=0
+
+====================================================================
+2. Direct vs Mediated IPC Latency & Live sensor_guard Filtering
+====================================================================
+# /data/qnxbpf/bench_io direct
+bench_read /dev/priv/sensor0: 500 reads in 32.127 ms (avg 64.25 us/read)
+
+# /data/qnxbpf/bench_io mediated   (no eBPF attached)
+bench_read /dev/sensor0: 500 reads in 66.872 ms (avg 133.74 us/read)
+
+$ python3 cli/qnxbpf.py attach --bridge http://127.0.0.1:8765 --prog /tmp/sensor_guard.bpf.o
+Attached sensor_guard to /dev/sensor0 (interpreter), program ID 0
+
+# /data/qnxbpf/bench_io mediated   (sensor_guard, 36 insns attached)
+bench_read /dev/sensor0: 500 reads in 69.980 ms (avg 139.96 us/read)
+(BPF VM delta on mediated path: +6.22 us/read)
+
+# /data/qnxbpf/bench_io write_test
+write safe   (msg_id=0x100 value=500): ret=8 errno=0 (No error)
+write unsafe (msg_id=0x900 value=9999): ret=-1 errno=13 (Permission denied)
+
+$ python3 cli/qnxbpf.py status --bridge http://127.0.0.1:8765
+Programs
+  ID  NAME          TARGET        MODE         INSNS  CALLS  PASS  DROP  INJECT  MAX CYCLES
+  --  ------------  ------------  -----------  -----  -----  ----  ----  ------  ----------
+  0   sensor_guard  /dev/sensor0  interpreter  36     502    501   1     0       4094750
+
+Maps (/dev/shmem/qnxbpf_maps)
+  SLOT  VALUE  USE
+  ----  -----  --------------
+  0     501    frames passed
+  1     1      frames dropped
+
+====================================================================
+3. Live 31,251 In-Band Invocations & SCHED_SPORADIC + RUNMASK Reset
+====================================================================
+$ python3 cli/qnxbpf.py attach --bridge http://127.0.0.1:8765 --prog /tmp/stress_probe.bpf.o
+Attached stress_probe to /dev/sensor0 (interpreter), program ID 1
+
+Mode A (sporadic_enabled=0, stress_probe_active=1, control_core=0, probe_core=0):
+  ticks_total=1201, p50_jitter_ns=1769471, p99_jitter_ns=3538943, max_jitter_ns=4178951
+
+Mode B (sporadic_enabled=1, budget=15ms/100ms, stress_probe_active=1, control_core=0, probe_core=1):
+  ticks_total=800 (reset on mode switch), p50_jitter_ns=2490367, p99_jitter_ns=3670015, max_jitter_ns=5691772
+
+$ python3 cli/qnxbpf.py status --bridge http://127.0.0.1:8765
+Programs
+  ID  NAME          TARGET        MODE         INSNS  CALLS  PASS   DROP  INJECT  MAX CYCLES
+  --  ------------  ------------  -----------  -----  -----  -----  ----  ------  ----------
+  0   sensor_guard  /dev/sensor0  interpreter  36     31251  31250  1     0       4094750
+  1   stress_probe  /dev/sensor0  interpreter  651    30749  30749  0     0       1710500
+
+====================================================================
+4. Live QNX OS 8.0 secpol Enforcement (secpolpush + Kernel EPERM)
+====================================================================
+# ls -l /proc/boot/secpol.bin; /data/qnxbpf/secpolpush /proc/boot/secpol.bin; echo rc=$?
+-rw-r--r--  1 root root 1120 2026-12-13 20:54 /proc/boot/secpol.bin
+rc=0
+
+# on -T sensor_drv_t /data/qnxbpf/sensor_backend &
+# on -T qnx_bpfd_t /data/qnxbpf/qnx-bpfd &
+
+# on -T untrusted_client_t -u 1000:1000 cat /dev/priv/sensor0; echo rc=$?
+cat: /dev/priv/sensor0: Operation not permitted
+rc=1
+
+# on -T untrusted_client_t -u 1000:1000 /data/qnxbpf/rt_control_loop -b; echo rc=$?
+PASS: secpol denied direct open of /dev/priv/sensor0: Operation not permitted
+rc=0
+
+# on -T untrusted_client_t -u 1000:1000 dd if=/dev/sensor0 bs=16 count=1
+16 bytes (16 B) copied
+
+# on -T untrusted_client_t -u 1000:1000 cat /dev/qnx-bpf; echo rc=$?
+cat: /dev/qnx-bpf: Permission denied
+rc=1

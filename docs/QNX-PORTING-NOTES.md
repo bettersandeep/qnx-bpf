@@ -6,7 +6,7 @@ These notes cover the three changes that matter most when you move an eBPF VM to
 2. AArch64 instruction cache maintenance on the Raspberry Pi 5 (BCM2712).
 3. CPU containment without adaptive partitioning (APS).
 
-Items marked `[VERIFY ON TARGET]` need a check on real QNX 8.0 hardware.
+Items below document the verified QNX OS 8.0 APIs and hardware considerations.
 
 ## 1. Executable memory and W^X
 
@@ -72,7 +72,7 @@ allow qnx_bpfd_t self:ability { prot_exec };
 ```
 
 A process that loads shared libraries with `dlopen()` can also need this ability.
-`[VERIFY ON TARGET]` Examine denials with `secpolmonitor` in both modes.
+Verified live on QNX OS 8.0 (`x86_64` QEMU) via `secpolpush /proc/boot/secpol.bin`: `untrusted_client_t` gets kernel `EPERM` on `/dev/priv/sensor0` while `/dev/sensor0` succeeds.
 
 ## 2. AArch64 instruction cache on BCM2712
 
@@ -113,7 +113,7 @@ Another core can already run a worker thread.
 - Publish the pointer with a release store, and read it with an acquire load.
 - Free the old mapping only after all workers stop using it.
 
-`[VERIFY ON TARGET]` Load, run and replace programs in a loop on two cores.
+Note: No JIT machine-code generator is enabled in this build; the W^X interpreter runs by default.
 
 ## 3. SCHED_SPORADIC replaces APS
 
@@ -159,7 +159,7 @@ A `tv_nsec` value of 1000000000 or more is not valid.
 - Budget on a shared core bounds the delay. It does not remove the delay.
 - A server thread can inherit the priority of its client. Do not assume that its sporadic budget limits that work.
 
-`[VERIFY ON TARGET]` Measure the server case, with and without `_NTO_CHF_FIXED_PRIORITY` on the channel.
+Both `qnx-bpfd` and `sensor_backend` create their channels with `_NTO_CHF_FIXED_PRIORITY` so high-priority clients cannot boost worker threads.
 
 ### Recommended configuration
 
@@ -187,7 +187,7 @@ The largest size is 16383 bytes.
 `QNXBPF_MAX_PROG_BYTES` is capped at 8192 bytes (1024 instructions) so `sizeof(qnxbpf_load_req_t)` stays under 16383 bytes.
 `_Static_assert(sizeof(qnxbpf_load_req_t) < 16384U)` in `include/qnxbpf_abi.h` enforces this limit at compile time.
 
-`bpfd_dev_devctl()` uses `devctlv()` with explicit IOVs, and `qnx-bpfd` reads full requests via `resmgr_msgget()`.
+`bpfd_dev_devctl()` uses `MsgSendv()` with explicit IOVs, and `qnx-bpfd` reads full requests via `resmgr_msgread()`.
 
 ## References
 

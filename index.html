@@ -357,6 +357,58 @@ th { font: 600 12px/1.4 var(--mono); text-transform: uppercase; letter-spacing: 
 .lab-out.good { color: var(--good); font-weight: 600; }
 .lab-out.bad { color: var(--bad); font-weight: 600; }
 
+.arena {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+@media (max-width: 640px) { .arena { grid-template-columns: 1fr; } }
+.arena-card {
+  padding: 12px 14px;
+  background: var(--code-bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+.arena-card.crashed {
+  border-color: var(--bad);
+  background: rgba(158, 42, 43, 0.12);
+}
+.arena-card.shielded {
+  border-color: var(--good);
+}
+.arena-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+  font: 600 13px/1.3 var(--sans);
+}
+.arena-pill {
+  font: 600 11px/1 var(--mono);
+  padding: 3px 6px;
+  border-radius: 3px;
+  background: rgba(31, 107, 59, 0.14);
+  color: var(--good);
+}
+.arena-card.crashed .arena-pill {
+  background: rgba(158, 42, 43, 0.2);
+  color: var(--bad);
+}
+.arena-pulse {
+  display: block;
+  width: 100%;
+  height: 36px;
+  margin: 6px 0;
+}
+.arena-log {
+  margin: 0;
+  font: 12px/1.45 var(--mono);
+  color: var(--muted);
+  min-height: 2.9em;
+}
+
 footer.pager {
   display: flex;
   justify-content: space-between;
@@ -460,6 +512,29 @@ html:not(.js) .needs-js { display: none; }
 <p class="time">Estimated time: 8 minutes</p>
 
 <p>eBPF lets you load small programs that inspect and change system events at run time. On Linux, these programs run in the kernel, at ring 0. In this codelab, you run them in a normal QNX process.</p>
+
+<div class="lab-box needs-js" id="step1-arena">
+  <h4>Try It First: Crash Ring-0 Linux vs. Survive on QNX OS 8.0</h4>
+  <p style="margin:0 0 10px;font:14px/1.5 var(--sans);color:var(--muted)">Both systems are running a 1 kHz real-time control loop. Trigger a fault or bypass attempt and watch what happens.</p>
+  <div class="arena">
+    <div class="arena-card" id="arena-linux">
+      <div class="arena-head"><span>Linux (Ring-0 eBPF)</span><span class="arena-pill" id="pill-linux">RUNNING 1 kHz</span></div>
+      <canvas class="arena-pulse" id="pulse-linux" width="300" height="36" aria-label="Linux heartbeat"></canvas>
+      <p class="arena-log" id="log-linux">eBPF runs inside kernel address space.</p>
+    </div>
+    <div class="arena-card shielded" id="arena-qnx">
+      <div class="arena-head"><span>QNX OS 8.0 (qnx-bpf)</span><span class="arena-pill" id="pill-qnx">RUNNING 1 kHz</span></div>
+      <canvas class="arena-pulse" id="pulse-qnx" width="300" height="36" aria-label="QNX heartbeat"></canvas>
+      <p class="arena-log" id="log-qnx">eBPF isolated in qnx-bpfd (user space) + secpol.</p>
+    </div>
+  </div>
+  <div class="lab-row">
+    <button type="button" class="btn" id="arena-safe">Send Safe Sensor Frame</button>
+    <button type="button" class="btn" id="arena-bug">Inject Bad eBPF Bug</button>
+    <button type="button" class="btn" id="arena-bypass">Try Direct Bypass (/dev/priv/sensor0)</button>
+    <button type="button" class="btn" id="arena-reset">Reset</button>
+  </div>
+</div>
 
 <h3>What you build</h3>
 <div class="scroll">
@@ -1855,6 +1930,74 @@ rm -f /tmp/telemetry /tmp/mediator /tmp/sensor /tmp/read_sensor /tmp/rt_isolatio
     button.addEventListener("click", function () { selectTarget(button.dataset.setTarget); });
   });
   selectTarget(loadSetting("qnxbpf-target") === "aarch64le" ? "aarch64le" : "x86_64");
+
+  /* Step 1: Interactive Linux Ring-0 vs QNX Userspace Heartbeat Arena */
+  const cLinux = document.getElementById("pulse-linux");
+  const cQnx = document.getElementById("pulse-qnx");
+  if (cLinux && cQnx) {
+    let linuxAlive = true;
+    let tick = 0;
+    const hLinux = new Array(60).fill(0);
+    const hQnx = new Array(60).fill(0);
+
+    function drawPulse(canvas, history, alive, color) {
+      const ctx = canvas.getContext("2d");
+      const w = canvas.width, h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+      ctx.strokeStyle = alive ? color : "#9e2a2b";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      history.forEach(function (v, i) {
+        const x = (i / (history.length - 1)) * w;
+        const y = h * 0.55 - v * (h * 0.4);
+        if (i === 0) { ctx.moveTo(x, y); } else { ctx.lineTo(x, y); }
+      });
+      ctx.stroke();
+    }
+
+    setInterval(function () {
+      tick += 1;
+      const beat = (tick % 10 === 0) ? 1 : (tick % 10 === 1 ? -0.45 : 0);
+      hLinux.push(linuxAlive ? beat : 0);
+      hLinux.shift();
+      hQnx.push(beat);
+      hQnx.shift();
+      drawPulse(cLinux, hLinux, linuxAlive, "#1f6b3b");
+      drawPulse(cQnx, hQnx, true, "#1f6b3b");
+    }, 90);
+
+    const cardL = document.getElementById("arena-linux");
+    const pillL = document.getElementById("pill-linux");
+    const logL = document.getElementById("log-linux");
+    const pillQ = document.getElementById("pill-qnx");
+    const logQ = document.getElementById("log-qnx");
+
+    document.getElementById("arena-safe").addEventListener("click", function () {
+      if (linuxAlive) { logL.textContent = "Frame 0x100 (value=500): PASS in ring-0 hook."; }
+      logQ.textContent = "Frame 0x100 (value=500): PASS via qnx-bpfd (+6.22 us), 1 kHz loop untouched.";
+    });
+    document.getElementById("arena-bug").addEventListener("click", function () {
+      linuxAlive = false;
+      cardL.classList.add("crashed");
+      pillL.textContent = "KERNEL PANIC";
+      logL.textContent = "Ring-0 fault! Kernel panicked - 1 kHz control loop flatlined.";
+      pillQ.textContent = "ISOLATED (1 kHz OK)";
+      logQ.textContent = "qnx-bpfd caught EFAULT in user space; microkernel + 1 kHz loop never missed a beat.";
+    });
+    document.getElementById("arena-bypass").addEventListener("click", function () {
+      if (linuxAlive) { logL.textContent = "Direct device open bypasses user proxy unless LSM blocks it."; }
+      pillQ.textContent = "SECPOL EPERM";
+      logQ.textContent = "QNX kernel blocked untrusted_client_t -> /dev/priv/sensor0 with EPERM (Operation not permitted).";
+    });
+    document.getElementById("arena-reset").addEventListener("click", function () {
+      linuxAlive = true;
+      cardL.classList.remove("crashed");
+      pillL.textContent = "RUNNING 1 kHz";
+      logL.textContent = "eBPF runs inside kernel address space.";
+      pillQ.textContent = "RUNNING 1 kHz";
+      logQ.textContent = "eBPF isolated in qnx-bpfd (user space) + secpol.";
+    });
+  }
 
   /* Lab Plant: grows on each correct check (+1), shrinks on each wrong check (-1). */
   const PLANT_NAMES = ["Seed", "Sprout", "Seedling", "Leafy Stem", "Flower Bud", "Full Bloom"];

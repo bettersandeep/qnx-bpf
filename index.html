@@ -286,6 +286,65 @@ th { font: 600 12px/1.4 var(--mono); text-transform: uppercase; letter-spacing: 
 .key-row { display: flex; flex-wrap: wrap; gap: 20px; font: 12.5px/1.4 var(--mono); color: var(--muted); }
 .key-row b { display: inline-block; width: 11px; height: 11px; margin-right: 6px; border: 1px solid var(--line); vertical-align: -1px; }
 
+.skill-map {
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  font: 12px/1.65 var(--mono);
+  color: var(--muted);
+}
+.skill-map strong {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--ink);
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.skill-map pre {
+  margin: 0;
+  font: 11.5px/1.6 var(--mono);
+  color: var(--ink);
+  white-space: pre;
+}
+.lab-box {
+  margin: 24px 0;
+  padding: 18px 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.lab-box h4 {
+  margin: 0 0 8px;
+  font: 600 15px/1.3 var(--sans);
+  color: var(--ink);
+}
+.lab-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+.lab-code {
+  margin: 10px 0;
+  padding: 12px 14px;
+  background: var(--code-bg);
+  border: 1px solid var(--line);
+  font: 13px/1.55 var(--mono);
+  color: var(--code-ink);
+  overflow-x: auto;
+}
+.lab-line { display: block; padding: 1px 4px; }
+.lab-line.err { background: rgba(158, 42, 43, 0.16); color: var(--bad); font-weight: 600; }
+.lab-line.ok { background: rgba(31, 107, 59, 0.12); color: var(--good); }
+.lab-out {
+  margin: 10px 0 0;
+  font: 13.5px/1.5 var(--sans);
+  min-height: 1.5em;
+}
+.lab-out.good { color: var(--good); font-weight: 600; }
+.lab-out.bad { color: var(--bad); font-weight: 600; }
+
 footer.pager {
   display: flex;
   justify-content: space-between;
@@ -321,6 +380,7 @@ html:not(.js) .needs-js { display: none; }
 <header class="top">
   <a class="brand" href="https://bettersandeep.com/">bettersandeep.com</a>
   <h1>Building Deterministic, Microkernel-Isolated eBPF on QNX OS 8.0</h1>
+  <a class="brand" href="https://qnx-bpf.bettersandeep.com/studio/">Replay Studio</a>
   <a class="brand" href="https://github.com/bettersandeep/qnx-bpf">GitHub</a>
   <span id="time-left" aria-live="polite"></span>
   <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Toggle theme">Dark</button>
@@ -337,6 +397,10 @@ html:not(.js) .needs-js { display: none; }
   <li><a href="#step-7"><span class="num">7</span><span class="label">Real-time isolation<small>30 min</small></span></a></li>
   <li><a href="#step-8"><span class="num">8</span><span class="label">Telemetry to QNX-BPF Studio<small>20 min</small></span></a></li>
 </ol>
+<div class="skill-map needs-js" aria-live="polite">
+  <strong>Socratic Skill Map</strong>
+  <pre id="skill-map-pre"></pre>
+</div>
 </nav>
 <main id="content">
 
@@ -714,7 +778,19 @@ echo "exit code: $?"</code></pre></figure>
 
 <div class="warn"><p><strong>This verifier proves termination. It does not prove memory safety.</strong></p><p>It does not track the value range of each pointer. The interpreter must therefore check the bounds of each load and store at run time. Do not disable those checks.</p></div>
 
-<fieldset class="quiz needs-js" data-answer="a" data-why="Forward-only control flow runs each instruction one time at most.">
+<div class="lab-box needs-js" id="verifier-lab">
+  <h4>Socratic Lab: Predict Before You Run the Verifier</h4>
+  <p style="margin:0 0 8px;font:14px/1.5 var(--sans);color:var(--muted)">Pick a probe, inspect its eBPF instructions, and predict whether the static verifier accepts or rejects it before running.</p>
+  <div class="lab-row" id="vlab-cases"></div>
+  <div class="lab-code" id="vlab-code"></div>
+  <div class="lab-row">
+    <button type="button" class="btn" id="vlab-predict-pass">Predict: PASS</button>
+    <button type="button" class="btn" id="vlab-predict-reject">Predict: REJECT</button>
+  </div>
+  <p class="lab-out" id="vlab-out" aria-live="polite"></p>
+</div>
+
+<fieldset class="quiz needs-js" data-skill="verifier" data-answer="a" data-why="Forward-only control flow runs each instruction one time at most.">
 <legend>Check: why does this verifier reject each backward jump?</legend>
 <label><input type="radio" name="q3" value="a"> It makes the instruction count a hard limit on steps.</label>
 <label><input type="radio" name="q3" value="b"> eBPF has no opcode for a backward jump.</label>
@@ -1179,7 +1255,24 @@ cat: /dev/qnx-bpf: Permission denied</code></pre></figure>
 <li>Examine the denials with <code>secpolmonitor</code>.</li>
 </ul>
 
-<fieldset class="quiz needs-js" data-answer="c" data-why="File permissions and path names are not the control. The kernel checks the types when a client connects to the channel.">
+<div class="lab-box needs-js" id="secpol-lab">
+  <h4>Socratic Lab: Predict the Kernel Verdict (<code>untrusted_client_t</code>, uid 1000)</h4>
+  <p style="margin:0 0 8px;font:14px/1.5 var(--sans);color:var(--muted)">Toggle <code>secpolpush</code>, choose a path, and predict the exact QNX 8.0 return code before firing the request.</p>
+  <div class="lab-row">
+    <button type="button" class="btn" id="slab-toggle">secpolpush: ON</button>
+    <button type="button" class="btn" data-spath="/dev/priv/sensor0" aria-pressed="true">/dev/priv/sensor0</button>
+    <button type="button" class="btn" data-spath="/dev/sensor0" aria-pressed="false">/dev/sensor0</button>
+    <button type="button" class="btn" data-spath="/dev/qnx-bpf" aria-pressed="false">/dev/qnx-bpf</button>
+  </div>
+  <div class="lab-row">
+    <button type="button" class="btn" data-spred="PASS">Predict: PASS (16 bytes)</button>
+    <button type="button" class="btn" data-spred="EPERM">Predict: EPERM (secpol)</button>
+    <button type="button" class="btn" data-spred="EACCES">Predict: EACCES (mode 0600)</button>
+  </div>
+  <p class="lab-out" id="slab-out" aria-live="polite"></p>
+</div>
+
+<fieldset class="quiz needs-js" data-skill="secpol" data-answer="c" data-why="File permissions and path names are not the control. The kernel checks the types when a client connects to the channel.">
 <legend>Check: what stops a root client that knows the private path?</legend>
 <label><input type="radio" name="q6" value="a"> The file mode of <code>/dev/priv/sensor0</code>.</label>
 <label><input type="radio" name="q6" value="b"> The path name is not public.</label>
@@ -1582,10 +1675,20 @@ ls -l /dev/shmem/qnxbpf_maps</code></pre></figure>
 rm -f /dev/shmem/qnxbpf_maps
 rm -f /tmp/telemetry /tmp/mediator /tmp/sensor /tmp/read_sensor /tmp/rt_isolation</code></pre></figure>
 
+<h3>Final Socratic Check (Devil's Advocate)</h3>
+<fieldset class="quiz needs-js" data-skill="isolation" data-answer="b" data-why="Without _NTO_CHF_FIXED_PRIORITY on sensor_backend, priority inheritance lets a high-priority probe worker boost the backend onto Core 0, bypassing the SCHED_SPORADIC cap.">
+<legend>A colleague says: "SCHED_SPORADIC on qnx-bpfd is enough - we don't need _NTO_CHF_FIXED_PRIORITY on sensor_backend." What breaks?</legend>
+<label><input type="radio" name="q8" value="a"> Nothing breaks; SCHED_SPORADIC caps every server that qnx-bpfd calls.</label>
+<label><input type="radio" name="q8" value="b"> Priority inheritance can boost sensor_backend and preempt the Core 0 control loop.</label>
+<label><input type="radio" name="q8" value="c"> secpol blocks the connection unless _NTO_CHF_FIXED_PRIORITY is set.</label>
+<output></output>
+</fieldset>
+
 <h3>You are done</h3>
 <p>You built a bounded verifier, an eBPF filter, and a mediated device. You closed the bypass with a security policy. You measured a busy thread under two containment controls. You then read live telemetry without a lock.</p>
 <p>Continue with these references:</p>
 <ul>
+<li><a href="https://qnx-bpf.bettersandeep.com/studio/">Live Verified QNX 8.0 Replay Studio</a>: inspect 4 real QNX 8.0 QEMU captures in your browser.</li>
 <li><a href="https://github.com/bettersandeep/qnx-bpf/blob/main/docs/QNX-PORTING-NOTES.md">QNX 8.0 porting notes</a>: W^X, I-cache and scheduling.</li>
 <li><a href="https://github.com/bettersandeep/qnx-bpf/blob/main/README.md">Repository README</a>: the QNX 8.0 Evidence Map.</li>
 <li><a href="https://www.qnx.com/developers/docs/8.0/">QNX SDP 8.0 documentation</a>.</li>
@@ -1641,6 +1744,13 @@ rm -f /tmp/telemetry /tmp/mediator /tmp/sensor /tmp/read_sensor /tmp/rt_isolatio
     previousButton.disabled = index === 0;
     nextButton.disabled = index === steps.length - 1;
     saveSetting("qnxbpf-step", String(index + 1));
+    if (typeof skillState === "object") {
+      const stepLvl = Math.min(5, Math.ceil(((index + 1) * 5) / steps.length));
+      if (stepLvl > (skillState.reading || 0)) {
+        skillState.reading = stepLvl;
+        renderSkillMap();
+      }
+    }
     if (moveFocus) {
       window.scrollTo(0, 0);
       steps[index].querySelector("h2").focus({ preventScroll: true });
@@ -1703,15 +1813,188 @@ rm -f /tmp/telemetry /tmp/mediator /tmp/sensor /tmp/read_sensor /tmp/rt_isolatio
   });
   selectTarget(loadSetting("qnxbpf-target") === "aarch64le" ? "aarch64le" : "x86_64");
 
+  /* Socratic Skill Map (persisted in localStorage; earned by solving labs and checks) */
+  const SKILLS = [
+    { key: "verifier", label: "Verifier  " },
+    { key: "secpol",   label: "secpol    " },
+    { key: "isolation",label: "RT Isolat." },
+    { key: "reading",  label: "Steps Done" },
+  ];
+  let skillState = { verifier: 0, secpol: 0, isolation: 0, reading: 1 };
+  try {
+    const savedSkills = JSON.parse(loadSetting("qnxbpf-skills") || "null");
+    if (savedSkills && typeof savedSkills === "object") {
+      skillState = Object.assign(skillState, savedSkills);
+    }
+  } catch (e) { /* ignore */ }
+
+  function renderSkillMap() {
+    const pre = document.getElementById("skill-map-pre");
+    if (!pre) { return; }
+    const total = SKILLS.reduce((acc, s) => acc + Math.min(5, skillState[s.key] || 0), 0);
+    const pct = Math.round((total / (SKILLS.length * 5)) * 100);
+    const lines = ["Mastery: " + pct + "%"];
+    SKILLS.forEach(function (s) {
+      const lvl = Math.min(5, skillState[s.key] || 0);
+      lines.push(s.label + " [" + "\u2588".repeat(lvl) + "\u2591".repeat(5 - lvl) + "] " + lvl + "/5");
+    });
+    pre.textContent = lines.join("\n");
+    saveSetting("qnxbpf-skills", JSON.stringify(skillState));
+  }
+  function bumpSkill(key, amount) {
+    skillState[key] = Math.min(5, (skillState[key] || 0) + amount);
+    renderSkillMap();
+  }
+  renderSkillMap();
+
   /* Quizzes */
   document.querySelectorAll(".quiz").forEach(function (quiz) {
+    let earned = false;
     quiz.addEventListener("change", function (event) {
       const isCorrect = event.target.value === quiz.dataset.answer;
       const result = quiz.querySelector("output");
       result.className = isCorrect ? "good" : "bad";
-      result.textContent = isCorrect ? "Correct. " + quiz.dataset.why : "Not correct. Try again.";
+      result.textContent = isCorrect ? "Correct. " + quiz.dataset.why : "Not quite - check the contradiction and try again.";
+      if (isCorrect && !earned) {
+        earned = true;
+        bumpSkill(quiz.dataset.skill || "isolation", 2);
+      }
     });
   });
+
+  /* Step 3: Socratic Predict-Before-Run Verifier Sandbox */
+  const VLAB_PROBES = [
+    {
+      name: "Valid sensor_guard",
+      pass: true,
+      errLine: -1,
+      reason: "PASSED: 4 insns <= 1024, forward-only flow, allowlisted helper #2 (map_inc), ends with EXIT.",
+      lines: [
+        "0000: (b7) r1 = 0             ; map slot 0",
+        "0001: (b7) r2 = 1             ; delta = 1",
+        "0002: (85) call map_inc (#2)  ; allowlisted O(1) helper",
+        "0003: (95) exit               ; return PASS",
+      ],
+    },
+    {
+      name: "Backward jump loop",
+      pass: false,
+      errLine: 1,
+      reason: "REJECTED at insn 1: backward jump (offset -2). Termination is not guaranteed.",
+      lines: [
+        "0000: (b7) r0 = 0",
+        "0001: (05) goto pc-2 (->0000) ; BACKWARD JUMP",
+        "0002: (95) exit",
+      ],
+    },
+    {
+      name: "Helper #99",
+      pass: false,
+      errLine: 1,
+      reason: "REJECTED at insn 1: helper #99 is not in the allowlist (only helpers 1..6 are permitted).",
+      lines: [
+        "0000: (b7) r1 = 0",
+        "0001: (85) call unknown_99 (#99)",
+        "0002: (95) exit",
+      ],
+    },
+    {
+      name: "R10 frame-pointer write",
+      pass: false,
+      errLine: 0,
+      reason: "REJECTED at insn 0: R10 is the read-only stack frame pointer.",
+      lines: [
+        "0000: (b7) r10 = 0            ; ILLEGAL WRITE TO R10",
+        "0001: (b7) r0 = 0",
+        "0002: (95) exit",
+      ],
+    },
+  ];
+  let vlabIdx = 0;
+  const vlabCases = document.getElementById("vlab-cases");
+  const vlabCode = document.getElementById("vlab-code");
+  const vlabOut = document.getElementById("vlab-out");
+  function renderVlab(revealed) {
+    const p = VLAB_PROBES[vlabIdx];
+    vlabCode.textContent = "";
+    p.lines.forEach(function (text, i) {
+      const span = document.createElement("span");
+      span.className = "lab-line" + (revealed ? (i === p.errLine ? " err" : (p.pass ? " ok" : "")) : "");
+      span.textContent = text;
+      vlabCode.appendChild(span);
+    });
+    if (!revealed) {
+      vlabOut.className = "lab-out";
+      vlabOut.textContent = "Make a prediction (PASS or REJECT) to run the verifier.";
+    }
+  }
+  if (vlabCases) {
+    VLAB_PROBES.forEach(function (p, i) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn";
+      b.textContent = p.name;
+      b.setAttribute("aria-pressed", String(i === 0));
+      b.addEventListener("click", function () {
+        vlabIdx = i;
+        vlabCases.querySelectorAll("button").forEach((x, j) => x.setAttribute("aria-pressed", String(j === i)));
+        renderVlab(false);
+      });
+      vlabCases.appendChild(b);
+    });
+    function checkVlab(predPass) {
+      const p = VLAB_PROBES[vlabIdx];
+      renderVlab(true);
+      const ok = predPass === p.pass;
+      vlabOut.className = "lab-out " + (ok ? "good" : "bad");
+      vlabOut.textContent = (ok ? "Prediction matched. " : "Prediction missed. ") + p.reason;
+      if (ok) { bumpSkill("verifier", 1); }
+    }
+    document.getElementById("vlab-predict-pass").addEventListener("click", () => checkVlab(true));
+    document.getElementById("vlab-predict-reject").addEventListener("click", () => checkVlab(false));
+    renderVlab(false);
+  }
+
+  /* Step 6: Socratic secpol Bypass Lab */
+  let slabEnforced = true;
+  let slabPath = "/dev/priv/sensor0";
+  const slabToggle = document.getElementById("slab-toggle");
+  const slabOut = document.getElementById("slab-out");
+  if (slabToggle) {
+    slabToggle.addEventListener("click", function () {
+      slabEnforced = !slabEnforced;
+      slabToggle.textContent = "secpolpush: " + (slabEnforced ? "ON" : "OFF");
+      slabOut.className = "lab-out";
+      slabOut.textContent = "Policy state changed. Predict the outcome for " + slabPath + ".";
+    });
+    document.querySelectorAll("#secpol-lab [data-spath]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        slabPath = btn.dataset.spath;
+        document.querySelectorAll("#secpol-lab [data-spath]").forEach((x) => x.setAttribute("aria-pressed", String(x === btn)));
+        slabOut.className = "lab-out";
+        slabOut.textContent = "Selected " + slabPath + ". Predict PASS, EPERM, or EACCES.";
+      });
+    });
+    document.querySelectorAll("#secpol-lab [data-spred]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        let actual = "PASS";
+        let why = "untrusted_client_t connects to /dev/sensor0 and reads 16 mediated bytes via qnx_bpfd_t.";
+        if (slabPath === "/dev/priv/sensor0") {
+          actual = slabEnforced ? "EPERM" : "EACCES";
+          why = slabEnforced
+            ? "Kernel secpol denies channel connect from untrusted_client_t to sensor_drv_t with EPERM (even for root)."
+            : "Without secpolpush, uid 1000 hits mode 0600 (EACCES) - which root would bypass!";
+        } else if (slabPath === "/dev/qnx-bpf") {
+          actual = "EACCES";
+          why = "untrusted_client_t can connect to qnx_bpfd_t's channel, so mode 0600 on /dev/qnx-bpf stops uid 1000 with EACCES.";
+        }
+        const ok = btn.dataset.spred === actual;
+        slabOut.className = "lab-out " + (ok ? "good" : "bad");
+        slabOut.textContent = (ok ? "Correct (" + actual + "). " : "Not quite - actual verdict is " + actual + ". ") + why;
+        if (ok) { bumpSkill("secpol", 2); }
+      });
+    });
+  }
 
   /* Budget model for Step 7 */
   const budgetInput = document.getElementById("budget");

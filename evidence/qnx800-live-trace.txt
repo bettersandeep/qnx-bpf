@@ -1,0 +1,43 @@
+# QNX OS 8.0 Live Kernel-Trace eBPF Proof ("bpftrace for QNX 8.0")
+
+Target: QNX noname 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64 (QEMU -smp 2)
+Toolchain: QNX SDP 8.0 (QCC 12.2.0, 0 warnings on x86_64 and aarch64le) + Ubuntu clang 18.1.3 (-O2 -target bpf)
+Consumer: qnx-bpf-trace (pinned on Core 1 via RUNMASK, bounded by SCHED_SPORADIC 15ms/100ms)
+Kernel API: TraceEvent(_NTO_TRACE_LOGGER_ATTACH / _NTO_TRACE_ALLOCBUFFER / _NTO_TRACE_WAITBUFFER_CPU)
+
+====================================================================
+1. Live Kernel Event Aggregation (ipc_trace_hist.bpf.o, 24 insns)
+====================================================================
+# uname -a
+QNX noname 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
+
+# /data/qnxbpf/qnx-bpf-trace -p /data/qnxbpf/ipc_trace_hist.bpf.o -s 2; echo rc=$?
+qnx-bpf-trace: verified /data/qnxbpf/ipc_trace_hist.bpf.o (24 insns, W^X interpreter)
+qnx-bpf-trace: kernel delivered buf_idx=0 (cpu=0, num_events=1011)
+qnx-bpf-trace: kernel delivered buf_idx=1 (cpu=0, num_events=1011)
+qnx-bpf-trace: consumed 8 kernel buffers, 8080 live events, 0 triggers
+qnx-bpf-trace: /dev/shmem maps: total=8080 comm=519 thread=3992 kercall=2524 cpu0=4039 cpu1=4041 triggers=0
+rc=0
+
+====================================================================
+2. Live Flight-Recorder Trigger Dump (flight_trigger.bpf.o, 29 insns)
+====================================================================
+# /data/qnxbpf/qnx-bpf-trace -p /data/qnxbpf/flight_trigger.bpf.o -s 2 -o /tmp/qnxbpf-flight.bin; echo rc=$?
+qnx-bpf-trace: verified /data/qnxbpf/flight_trigger.bpf.o (29 insns, W^X interpreter)
+qnx-bpf-trace: kernel delivered buf_idx=0 (cpu=0, num_events=1011)
+qnx-bpf-trace: FLIGHT RECORDER TRIGGERED -> dumped 1 buffers (16384 bytes) to /tmp/qnxbpf-flight.bin
+qnx-bpf-trace: kernel delivered buf_idx=1 (cpu=0, num_events=1011)
+qnx-bpf-trace: consumed 8 kernel buffers, 8078 live events, 1 triggers
+qnx-bpf-trace: /dev/shmem maps: total=16158 comm=838 thread=3992 kercall=2524 cpu0=4039 cpu1=4041 triggers=1
+rc=0
+
+# ls -lh /tmp/qnxbpf-flight.bin
+-rw-r--r--  1 root root 16K 2026-12-15 14:39 /tmp/qnxbpf-flight.bin
+
+====================================================================
+3. Existing VM + Verifier Suite on Real QNX OS 8.0
+====================================================================
+# /data/qnxbpf/test_qnxbpf_vm; echo rc=$?
+random programs: 5919 of 200000 passed the verifier and ran
+1168 checks, 0 failed
+rc=0

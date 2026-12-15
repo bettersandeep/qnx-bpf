@@ -469,7 +469,7 @@ class ClangTest(unittest.TestCase):
 
     def test_shipped_programs_pass_the_verifier(self):
         sources = sorted((REPO_ROOT / "bpf_progs").glob("*.bpf.c"))
-        self.assertEqual(len(sources), 4)
+        self.assertEqual(len(sources), 6)
         for source in sources:
             with self.subTest(source.name):
                 program, _ = self.compile_and_verify(source)

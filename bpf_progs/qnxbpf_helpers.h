@@ -46,6 +46,18 @@ typedef __UINT64_TYPE__ uint64_t;
 #define QNXBPF_MAP_FAULT_COUNT    2U
 #define QNXBPF_MAP_STRESS_HASH    3U
 #define QNXBPF_MAP_LATENCY_BASE   16U
+#define QNXBPF_MAP_TRACE_TOTAL    40U
+#define QNXBPF_MAP_TRACE_COMM     41U
+#define QNXBPF_MAP_TRACE_THREAD   42U
+#define QNXBPF_MAP_TRACE_KERCALL  43U
+#define QNXBPF_MAP_TRACE_CPU0     44U
+#define QNXBPF_MAP_TRACE_CPU1     45U
+#define QNXBPF_MAP_TRACE_TRIGGERS 46U
+
+/* Internal QNX trace classes (_NTO_TRACE_GETEVENT_C(h) >> 10). */
+#define QNXBPF_TRACE_CLASS_KERCALL 2U
+#define QNXBPF_TRACE_CLASS_THREAD  4U
+#define QNXBPF_TRACE_CLASS_COMM    7U
 
 struct qnxbpf_ctx {
     uint32_t magic;
@@ -74,6 +86,19 @@ struct qnxbpf_sensor_frame {
 };
 
 _Static_assert(sizeof(struct qnxbpf_sensor_frame) == 8, "sensor frame size");
+
+/* One QNX 8.0 kernel traceevent_t unpacked into ctx->payload for qnx-bpf-trace. */
+struct qnxbpf_trace_rec {
+    uint32_t header;
+    uint32_t ev_class;
+    uint32_t ev_id;
+    uint32_t cpu;
+    uint32_t data0;
+    uint32_t data1;
+    uint32_t data2;
+};
+
+_Static_assert(sizeof(struct qnxbpf_trace_rec) == 28, "trace record size");
 
 /*
  * Helper calls. Clang turns each constant pointer into "call <id>".

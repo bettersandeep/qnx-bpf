@@ -73,6 +73,11 @@ typedef struct qnxbpf_sensor_frame {
 #define QNXBPF_HELPER_LOG_EVENT     5U
 #define QNXBPF_HELPER_GET_PID       6U
 
+/* Internal QNX 8.0 trace classes (_NTO_TRACE_GETEVENT_C(h) >> 10) for qnx-bpf-trace. */
+#define QNXBPF_TRACE_CLASS_KERCALL  2U
+#define QNXBPF_TRACE_CLASS_THREAD   4U
+#define QNXBPF_TRACE_CLASS_COMM     7U
+
 /* Context passed in R1 to every eBPF program */
 typedef struct qnxbpf_ctx {
     uint32_t magic;

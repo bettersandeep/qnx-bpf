@@ -1,20 +1,20 @@
 # qnx-bpf
 
-**Deterministic, microkernel-isolated eBPF for QNX OS 8.0.**
+**Userspace eBPF & live kernel tracer for QNX OS 8.0.**
 
-qnx-bpf runs verified eBPF filters in a QNX user process.
-The filters inspect, change or block device I/O.
-They never run in the kernel.
+qnx-bpf brings standard `clang -O2 -target bpf` C programmability to QNX OS 8.0 in two complementary modes without modifying the microkernel:
+1. **Live QNX 8.0 kernel tracing (`qnx-bpf-trace`, "bpftrace for QNX 8.0"):** consumes live `procnto` kernel trace buffers via `TraceEvent()`, runs verified eBPF probes on Core 1 under `SCHED_SPORADIC`, aggregates into `/dev/shmem/qnxbpf_maps`, and dumps `traceprinter`-compatible `.kev` flight-recorder snapshots on trigger.
+2. **Stock & private `/dev/*` mediation (`qnx-bpfd`):** interposes in front of unmodified stock QNX 8.0 drivers (`-O` `_RESMGR_FLAG_BEFORE`, verified live on `/dev/random`) or private-path drivers (`/dev/priv/sensor0`) locked down by QNX `secpol` (`EPERM` on bypass).
 
-[Live Verified Replay Studio](https://qnx-bpf.bettersandeep.com/studio/) | [Interactive 8-Step Codelab](https://qnx-bpf.bettersandeep.com/) | [Raw QNX 8.0 Evidence](evidence/qnx800-qemu-verification.txt) | [Porting Notes](docs/QNX-PORTING-NOTES.md) | [MIT License](LICENSE)
+[Live Verified Replay Studio](https://qnx-bpf.bettersandeep.com/studio/) | [Interactive 8-Step Codelab](https://qnx-bpf.bettersandeep.com/) | [Live Kernel Trace Evidence](evidence/qnx800-live-trace.txt) | [Stock Driver Proof](evidence/qnx800-stock-driver.txt) | [MIT License](LICENSE)
 
 ## For Judges: Where to Look
 
 | Time | What to Check | Link |
 |---|---|---|
-| **1 min** | Click through 4 real QNX OS 8.0 recorded scenes in your browser (zero install) | [Live Verified Replay Studio](https://qnx-bpf.bettersandeep.com/studio/) |
-| **3 min** | Inspect verbatim QNX 8.0 `secpolpush` `EPERM`, `tracelogger` CPU pinning, and `+6.22 us` BPF delta | [evidence/qnx800-qemu-verification.txt](evidence/qnx800-qemu-verification.txt) & [evidence/qnx800-tracelogger.txt](evidence/qnx800-tracelogger.txt) |
-| **5 min** | Follow the 8-step interactive QNX 8.0 tutorial (verifier, RM, `secpol`, `SCHED_SPORADIC`) | [qnx-bpf.bettersandeep.com](https://qnx-bpf.bettersandeep.com/) |
+| **1 min** | Click through 5 real QNX OS 8.0 recorded scenes in your browser (zero install) | [Live Verified Replay Studio](https://qnx-bpf.bettersandeep.com/studio/) |
+| **3 min** | Inspect verbatim QNX 8.0 live kernel tracing (`8,080` events + `.kev` flight recorder), stock `/dev/random` overlay, `secpolpush` `EPERM`, and `tracelogger` CPU pinning | [evidence/qnx800-live-trace.txt](evidence/qnx800-live-trace.txt), [evidence/qnx800-stock-driver.txt](evidence/qnx800-stock-driver.txt), [evidence/qnx800-qemu-verification.txt](evidence/qnx800-qemu-verification.txt) |
+| **5 min** | Follow the interactive 3D + 8-step QNX 8.0 Codelab | [qnx-bpf.bettersandeep.com](https://qnx-bpf.bettersandeep.com/) |
 | **Build** | Cross-compile with `QCC 12.2.0` (`x86_64` + `aarch64le`), `secpolcompile`, or run 1-cmd QEMU script | [scripts/qnx8-qemu-demo.sh](scripts/qnx8-qemu-demo.sh) |
 
 ## Why a microkernel
@@ -37,6 +37,11 @@ qnx-bpf uses that property: it becomes the process that answers the message.
 
 The last row is the trade-off.
 We accept a measured latency cost to get fault isolation.
+
+### Why eBPF Instead of a Plain C Filter?
+
+On QNX OS 8.0 QEMU, a mediated `/dev/sensor0` IPC hop adds `69.49 us/read`, while executing a verified 36-instruction eBPF filter (`sensor_guard.bpf.o`) adds only **`+6.22 us/read`** (< 9% of the IPC hop).
+In exchange, engineers can hot-swap `clang -O2 -target bpf` filters, fault injectors, and live kernel-trace flight-recorder triggers on a running QNX target with zero driver recompilation, zero reboot, and bounded static termination guarantees.
 
 ## Architecture
 
@@ -234,12 +239,12 @@ Full verbatim QNX OS 8.0 console logs are committed in [evidence/qnx800-qemu-ver
 | `chaos_fault.bpf.o` | 752 B | 24 / 1,024 | 0 | **PASSED** |
 | `stress_probe.bpf.o` | 5,736 B | 651 / 1,024 | 0 | **PASSED** |
 
-## Limits
+## Limits & Next Work
 
-- qnx-bpf mediates only the paths that it serves. It does not trace the kernel.
-- A defect in `qnx-bpfd` can stop the mediated path or return bad data. A product needs a watchdog and a safe state.
-- A benchmark shows observed behavior. It does not prove a worst-case execution time.
-- `RUNMASK` does not isolate shared memory bandwidth or shared cache.
+- **No native JIT emitter yet:** runs strictly in W^X-safe interpreter mode (no `PROT_WRITE | PROT_EXEC`). Adding an AArch64/x86_64 JIT backend with W^X `mprotect` + `msync(MS_INVALIDATE_ICACHE)` is planned next work.
+- **No cryptographic policy signing yet:** Ed25519 signature verification of `.bpf.o` objects before load is planned next work.
+- **QEMU TCG vs. bare-metal hardware:** `aarch64le` binaries cross-compile with `QCC 12.2.0` and 0 warnings, while runtime proofs were captured on QNX OS 8.0 `x86_64` QEMU (TCG adds ~1.7-3.7 ms host timer jitter; bare-metal Raspberry Pi 5 hardware is needed for sub-100 us hard-RT jitter claims).
+- `qnx-bpfd` mediates only the paths that it serves; live kernel-wide visibility comes from `qnx-bpf-trace` via QNX 8.0 `TraceEvent()`.
 - `QNXBPF_MAX_PROG_BYTES` is capped at 8,192 bytes (1,024 instructions) with a compile-time `_Static_assert` so `qnxbpf_load_req_t` fits safely inside QNX's 14-bit `devctl()` size limit (16,383 bytes).
 
 ## License

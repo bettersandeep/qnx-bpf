@@ -20,22 +20,78 @@ qnx-bpf-trace: /dev/shmem maps: total=8080 comm=519 thread=3992 kercall=2524 cpu
 rc=0
 
 ====================================================================
-2. Live Flight-Recorder Trigger Dump (flight_trigger.bpf.o, 29 insns)
+2. Live Log2 Inter-Event Latency Histogram (ipc_reply_hist.bpf.o, 55 insns)
 ====================================================================
-# /data/qnxbpf/qnx-bpf-trace -p /data/qnxbpf/flight_trigger.bpf.o -s 2 -o /tmp/qnxbpf-flight.bin; echo rc=$?
-qnx-bpf-trace: verified /data/qnxbpf/flight_trigger.bpf.o (29 insns, W^X interpreter)
+# /data/qnxbpf/qnx-bpf-trace -p /data/qnxbpf/ipc_reply_hist.bpf.o -s 2; echo rc=$?
+qnx-bpf-trace: verified /data/qnxbpf/ipc_reply_hist.bpf.o (55 insns, W^X interpreter)
 qnx-bpf-trace: kernel delivered buf_idx=0 (cpu=0, num_events=1011)
-qnx-bpf-trace: FLIGHT RECORDER TRIGGERED -> dumped 1 buffers (16384 bytes) to /tmp/qnxbpf-flight.bin
 qnx-bpf-trace: kernel delivered buf_idx=1 (cpu=0, num_events=1011)
-qnx-bpf-trace: consumed 8 kernel buffers, 8078 live events, 1 triggers
-qnx-bpf-trace: /dev/shmem maps: total=16158 comm=838 thread=3992 kercall=2524 cpu0=4039 cpu1=4041 triggers=1
+qnx-bpf-trace: consumed 8 kernel buffers, 8079 live events, 0 triggers
+qnx-bpf-trace: /dev/shmem maps: total=8079 comm=0 thread=0 kercall=0 cpu0=0 cpu1=0 triggers=0
+qnx-bpf-trace: /dev/shmem latency hist[0..15]: b0=0 b1=0 b2=0 b3=0 b4=0 b5=0 b6=0 b7=1 b8=87 b9=317 b10=471 b11=1654 b12=1612 b13=1135 b14=498 b15=940
 rc=0
 
-# ls -lh /tmp/qnxbpf-flight.bin
--rw-r--r--  1 root root 16K 2026-12-15 14:39 /tmp/qnxbpf-flight.bin
+====================================================================
+3. Live Flight-Recorder .kev Dump + Stock traceprinter Verification (flight_trigger.bpf.o, 29 insns)
+====================================================================
+# /data/qnxbpf/qnx-bpf-trace -p /data/qnxbpf/flight_trigger.bpf.o -s 2 -o /tmp/qnxbpf-flight.kev; echo rc=$?
+qnx-bpf-trace: verified /data/qnxbpf/flight_trigger.bpf.o (29 insns, W^X interpreter)
+qnx-bpf-trace: kernel delivered buf_idx=0 (cpu=0, num_events=1011)
+qnx-bpf-trace: kernel delivered buf_idx=1 (cpu=0, num_events=1011)
+qnx-bpf-trace: FLIGHT RECORDER TRIGGERED -> wrote valid .kev (2022 events, 35059 bytes) to /tmp/qnxbpf-flight.kev
+qnx-bpf-trace: consumed 8 kernel buffers, 8078 live events, 1 triggers
+qnx-bpf-trace: /dev/shmem maps: total=8078 comm=531 thread=0 kercall=0 cpu0=0 cpu1=0 triggers=1
+rc=0
+
+# ls -lh /tmp/qnxbpf-flight.kev
+-rw-r--r--  1 root root 34K 2026-12-15 14:52 /tmp/qnxbpf-flight.kev
+
+# /data/qnxbpf/traceprinter -f /tmp/qnxbpf-flight.kev > /tmp/tp.out 2>&1; echo rc=$?; wc -l /tmp/tp.out; head -n 40 /tmp/tp.out
+rc=0
+1957 /tmp/tp.out
+TRACEPRINTER version 1.02
+TRACEPARSER LIBRARY version 1.02
+ -- HEADER FILE INFORMATION -- 
+       TRACE_FILE_NAME:: /tmp/qnxbpf-flight.kev
+       TRACE_VER_MAJOR:: 2
+       TRACE_VER_MINOR:: 01
+   TRACE_LITTLE_ENDIAN:: TRUE
+        TRACE_ENCODING:: 16 byte events
+  TRACE_CYCLES_PER_SEC:: 992158133
+         TRACE_CPU_NUM:: 2
+         TRACE_SYSNAME:: QNX
+        TRACE_NODENAME:: noname
+     TRACE_SYS_RELEASE:: 8.0.0
+         TRACE_MACHINE:: x86pc
+     TRACE_SYSPAGE_LEN:: 2384
+ -- KERNEL EVENTS -- 
+t:0x45f10e77e CPU:00 CONTROL         :TIME               msb:0x00000004 lsb(offset):0x5f10e77e
+t:0x45f10e77e CPU:00 CONTROL         :BUFFER             sequence = 1, num_events = 1011
+
+t:0x45f10e77e CPU:00 THREAD          :THRUNNING          pid:1 tid:3 
+t:0x45f3e3620 CPU:00 THREAD          :THINTR             pid:1 tid:3 
+t:0x45f4e85be CPU:00 THREAD          :THRUNNING          pid:1 tid:1 
+t:0x45f517be1 CPU:00 INTERRUPT       :INT_DELIVER       intr_id:0x80010000(2147549184)
+t:0x45f77516d CPU:00 THREAD          :THREADY            pid:1 tid:5 
+t:0x45f9ded0e CPU:00 THREAD          :THREADY            pid:1 tid:1 
+t:0x45fb05ebc CPU:00 THREAD          :THRUNNING          pid:1 tid:5 
+t:0x45fb5f418 CPU:00 SYSTEM          :TIMER              pid:393231 tid:1 timer_id:-1 flags:0x00000003 ACTIVE ABSOLUTE
+t:0x45fc3141f CPU:00 THREAD          :THREADY            pid:393231 tid:1 
+t:0x45fce145d CPU:00 THREAD          :THINTR             pid:1 tid:5 
+t:0x45fd40821 CPU:00 THREAD          :THRUNNING          pid:393231 tid:1 
+t:0x45fd60b97 CPU:00 KER_EXIT        :TIMER_TIMEOUT/75   prev_timeout_flags:0x00000000 otime(sec):0
+t:0x45fd763aa CPU:00 KER_CALL        :TIMER_TIMEOUT/75   timeout_flags:0x80001000 ntime(sec):18
+t:0x45fe5c019 CPU:00 THREAD          :THNANOSLEEP        pid:393231 tid:1 
+t:0x45ff246a4 CPU:00 THREAD          :THRUNNING          pid:1 tid:1 
+t:0x45ff5f8c4 CPU:00 INTERRUPT       :INT_DELIVER       intr_id:0x80010000(2147549184)
+t:0x46001c6e7 CPU:00 THREAD          :THREADY            pid:1 tid:5 
+t:0x460161fb9 CPU:00 THREAD          :THREADY            pid:1 tid:1 
+t:0x46020a8fd CPU:00 THREAD          :THRUNNING          pid:1 tid:5 
+t:0x460240e21 CPU:00 SYSTEM          :TIMER              pid:393231 tid:1 timer_id:-1 flags:0x00000003 ACTIVE ABSOLUTE
+t:0x4602d820d CPU:00 THREAD          :THREADY            pid:393231 tid:1 
 
 ====================================================================
-3. Existing VM + Verifier Suite on Real QNX OS 8.0
+4. Existing VM + Verifier Suite on Real QNX OS 8.0
 ====================================================================
 # /data/qnxbpf/test_qnxbpf_vm; echo rc=$?
 random programs: 5919 of 200000 passed the verifier and ran

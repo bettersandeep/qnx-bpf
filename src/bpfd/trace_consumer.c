@@ -128,7 +128,14 @@ static void *stopper_thread(void *arg)
     return NULL;
 }
 
-static void dump_flight_ring(const char *path, const tracebuf_t *ring, uint32_t count)
+static void write_kev_kv(FILE *fp, const char *key, const char *val)
+{
+    fputs(key, fp);
+    fputs("::", fp);
+    fputs(val, fp);
+}
+
+static void dump_flight_ring(const char *path, tracebuf_t *ring, uint32_t count)
 {
     FILE *fp = fopen(path, "wb");
     if (fp == NULL) {
@@ -136,10 +143,57 @@ static void dump_flight_ring(const char *path, const tracebuf_t *ring, uint32_t 
         return;
     }
     uint32_t n = count < FLIGHT_RING_BUFS ? count : FLIGHT_RING_BUFS;
-    size_t written = fwrite(ring, sizeof(tracebuf_t), n, fp);
+    uint32_t syspage_len = _syspage_ptr != NULL ? (uint32_t)_syspage_ptr->total_size : 0U;
+    uint64_t cps = (_syspage_ptr != NULL) ? SYSPAGE_ENTRY(qtime)->cycles_per_sec : 1000000000ULL;
+    uint32_t ncpu = (_syspage_ptr != NULL && _syspage_ptr->num_cpu > 0U) ? _syspage_ptr->num_cpu : 1U;
+    char numbuf[64];
+
+    /* Write standard QNX .kev header (no NULs between fields) compatible with traceprinter. */
+    fputs("TRACE_HEADER_BEGIN::", fp);
+    write_kev_kv(fp, "TRACE_FILE_NAME", path);
+    write_kev_kv(fp, "TRACE_VER_MAJOR", "2");
+    write_kev_kv(fp, "TRACE_VER_MINOR", "01");
+    write_kev_kv(fp, "TRACE_LITTLE_ENDIAN", "TRUE");
+    write_kev_kv(fp, "TRACE_ENCODING", "16 byte events");
+    snprintf(numbuf, sizeof(numbuf), "%" PRIu64, cps);
+    write_kev_kv(fp, "TRACE_CYCLES_PER_SEC", numbuf);
+    snprintf(numbuf, sizeof(numbuf), "%u", ncpu);
+    write_kev_kv(fp, "TRACE_CPU_NUM", numbuf);
+    write_kev_kv(fp, "TRACE_SYSNAME", "QNX");
+    write_kev_kv(fp, "TRACE_NODENAME", "noname");
+    write_kev_kv(fp, "TRACE_SYS_RELEASE", "8.0.0");
+    write_kev_kv(fp, "TRACE_MACHINE", "x86pc");
+    snprintf(numbuf, sizeof(numbuf), "%u", syspage_len);
+    write_kev_kv(fp, "TRACE_SYSPAGE_LEN", numbuf);
+    fputs("TRACE_HEADER_END::", fp);
+
+    if (syspage_len > 0U && _syspage_ptr != NULL) {
+        (void)fwrite(_syspage_ptr, 1, syspage_len, fp);
+    }
+
+    size_t total_events = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t cnt = ring[i].h.num_events;
+        if (cnt > _TRACELEMENTS) {
+            cnt = _TRACELEMENTS;
+        }
+        if (cnt > 0U) {
+            /* QNX kernel leaves CONTROL:BUFFER data[2] (event count) as 0;
+             * tracelogger patches it to cnt before writing so libtraceparser accepts it. */
+            for (uint32_t j = 0; j < 2U && j < cnt; j++) {
+                uint32_t hdr = ring[i].data[j].header;
+                if ((_NTO_TRACE_GETEVENT_C(hdr) >> 10) == _NTO_TRACE_CONTROL &&
+                    _NTO_TRACE_GETEVENT(hdr) == _NTO_TRACE_CONTROLBUFFER) {
+                    ring[i].data[j].data[2] = cnt;
+                }
+            }
+            total_events += fwrite(ring[i].data, sizeof(traceevent_t), cnt, fp);
+        }
+    }
+    long file_bytes = ftell(fp);
     fclose(fp);
-    printf("qnx-bpf-trace: FLIGHT RECORDER TRIGGERED -> dumped %zu buffers (%zu bytes) to %s\n",
-           written, written * sizeof(tracebuf_t), path);
+    printf("qnx-bpf-trace: FLIGHT RECORDER TRIGGERED -> wrote valid .kev (%zu events, %ld bytes) to %s\n",
+           total_events, file_bytes, path);
     fflush(stdout);
 }
 
@@ -349,6 +403,17 @@ static int run_live_trace(qnxbpf_vm_t *vm, qnxbpf_shm_state_t *shm,
            shm->map_values[40], shm->map_values[41], shm->map_values[42],
            shm->map_values[43], shm->map_values[44], shm->map_values[45],
            shm->map_values[46]);
+    uint64_t hist_sum = 0;
+    for (unsigned b = 0; b < 16U; b++) {
+        hist_sum += shm->map_values[16U + b];
+    }
+    if (hist_sum > 0U) {
+        printf("qnx-bpf-trace: /dev/shmem latency hist[0..15]:");
+        for (unsigned b = 0; b < 16U; b++) {
+            printf(" b%u=%" PRIu64, b, shm->map_values[16U + b]);
+        }
+        printf("\n");
+    }
     return EXIT_SUCCESS;
 }
 
@@ -392,7 +457,7 @@ static int run_live_trace(qnxbpf_vm_t *vm, qnxbpf_shm_state_t *shm,
 int main(int argc, char **argv)
 {
     const char *prog_path = NULL;
-    const char *dump_path = "/tmp/qnxbpf-flight-recorder.bin";
+    const char *dump_path = "/tmp/qnxbpf-flight.kev";
     unsigned duration_sec = 2U;
     int opt;
 

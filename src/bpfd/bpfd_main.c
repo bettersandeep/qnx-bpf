@@ -66,6 +66,7 @@ static pthread_mutex_t programs_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static char public_device_path[QNXBPF_MAX_PATH] = QNXBPF_PUB_SENSOR_PATH;
 static char private_device_path[QNXBPF_MAX_PATH] = QNXBPF_PRIV_SENSOR_PATH;
+static bool overlay_mode = false;
 
 static int backend_fd = -1;
 static pthread_mutex_t backend_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -803,13 +804,13 @@ static dispatch_t *create_dispatch(unsigned extra_channel_flags)
 }
 
 static void mount_device(dispatch_t *dispatch, const char *path, resmgr_connect_funcs_t *connect,
-                         resmgr_io_funcs_t *io, iofunc_attr_t *attr)
+                         resmgr_io_funcs_t *io, iofunc_attr_t *attr, unsigned flags)
 {
     resmgr_attr_t attributes;
     memset(&attributes, 0, sizeof(attributes));
     attributes.nparts_max = 1;
     attributes.msg_max_size = 2048;
-    if (resmgr_attach(dispatch, &attributes, path, _FTYPE_ANY, 0, connect, io, attr) == -1) {
+    if (resmgr_attach(dispatch, &attributes, path, _FTYPE_ANY, flags, connect, io, attr) == -1) {
         fail_startup(path);
     }
 }
@@ -877,8 +878,23 @@ static void serve_devices(void)
     dispatch_t *sensor_dispatch = create_dispatch(_NTO_CHF_FIXED_PRIORITY);
     atomic_store(&probe_run_mask, all_cores_mask());
 
+    /*
+     * In overlay mode (-O), open the existing stock QNX driver BEFORE calling
+     * resmgr_attach(..., _RESMGR_FLAG_BEFORE) so backend_fd talks directly to
+     * the stock driver while all subsequent client opens route through qnx-bpfd.
+     */
+    if (overlay_mode) {
+        snprintf(private_device_path, sizeof(private_device_path), "%s", public_device_path);
+        backend_fd = bpfd_dev_open(private_device_path);
+        if (backend_fd == -1) {
+            fprintf(stderr, "qnx-bpfd: overlay open(%s) failed: %s\n",
+                    private_device_path, strerror(errno));
+            exit(EXIT_FAILURE);
+        }
+    }
+
     mount_device(sensor_dispatch, public_device_path, &sensor_connect, &sensor_io,
-                 &sensor_attr);
+                 &sensor_attr, overlay_mode ? _RESMGR_FLAG_BEFORE : 0U);
     for (uint32_t i = 0; i < PROBE_WORKER_COUNT; i++) {
         errno = pthread_create(&probe_workers[i], NULL, run_probe_worker, sensor_dispatch);
         if (errno != 0) {
@@ -887,9 +903,9 @@ static void serve_devices(void)
     }
 
     /* Mount the control device last: CONFIG needs the workers to exist. */
-    mount_device(control_dispatch, QNXBPF_DEV_PATH, &control_connect, &control_io, &control_attr);
-    printf("qnx-bpfd: serving %s and %s (backend %s)\n", QNXBPF_DEV_PATH, public_device_path,
-           private_device_path);
+    mount_device(control_dispatch, QNXBPF_DEV_PATH, &control_connect, &control_io, &control_attr, 0U);
+    printf("qnx-bpfd: serving %s and %s (%s %s)\n", QNXBPF_DEV_PATH, public_device_path,
+           overlay_mode ? "overlay BEFORE" : "backend", private_device_path);
     fflush(stdout);
     serve_dispatch(control_dispatch);
 }
@@ -969,7 +985,7 @@ static void serve_devices(void)
 int main(int argc, char **argv)
 {
     int opt;
-    while ((opt = getopt(argc, argv, "p:b:")) != -1) {
+    while ((opt = getopt(argc, argv, "p:b:O")) != -1) {
         if (opt == 'p') {
             if (optarg[0] != '/' || strlen(optarg) >= sizeof(public_device_path)) {
                 fprintf(stderr, "qnx-bpfd: invalid public path %s\n", optarg);
@@ -982,8 +998,10 @@ int main(int argc, char **argv)
                 return EXIT_FAILURE;
             }
             snprintf(private_device_path, sizeof(private_device_path), "%s", optarg);
+        } else if (opt == 'O') {
+            overlay_mode = true;
         } else {
-            fprintf(stderr, "usage: %s [-p public-path] [-b private-backend-path]\n", argv[0]);
+            fprintf(stderr, "usage: %s [-O] [-p public-path] [-b private-backend-path]\n", argv[0]);
             return EXIT_FAILURE;
         }
     }

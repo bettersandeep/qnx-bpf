@@ -1,6 +1,6 @@
 id: qnx-userspace-ebpf
-title: Building Deterministic, Microkernel-Isolated eBPF on QNX OS 8.0
-summary: Build, verify, and deploy a microkernel-isolated userspace eBPF runtime on QNX OS 8.0 with secpol mandatory mediation, SCHED_SPORADIC isolation, and lock-free /dev/shmem telemetry.
+title: Userspace eBPF and Live Kernel Tracing on QNX OS 8.0
+summary: Build, verify, and deploy a microkernel-isolated userspace eBPF runtime and live kernel-trace consumer on QNX OS 8.0 with secpol mandatory mediation, SCHED_SPORADIC isolation, stock driver overlay, and lock-free /dev/shmem telemetry.
 categories: Security, Real-Time
 tags: advanced
 platforms: QEMU, Raspberry Pi 5
@@ -9,7 +9,7 @@ published: 2026-12-15
 status: published
 authors: Sandeep Singh
 
-# Building Deterministic, Microkernel-Isolated eBPF on QNX OS 8.0
+# Userspace eBPF and Live Kernel Tracing on QNX OS 8.0
 
 ## Overview
 Duration: 5:00
@@ -19,21 +19,25 @@ On a hard real-time microkernel like QNX OS 8.0, device drivers already run as i
 Every client reaches a driver through kernel-mediated message passing (`MsgSendv` and `MsgReceive`).
 
 In this codelab, you use that microkernel architecture to run verified `clang -target bpf` filters in user space without touching the QNX kernel.
-Unlike standalone `uBPF` ports (such as `qnx/codelabs#119`), `qnx-bpf` ships a self-contained W^X-safe C11 eBPF VM wired directly into a `secpol`-enforced QNX resource manager, `SCHED_SPORADIC` isolation, and lock-free `/dev/shmem` telemetry.
-Even if an eBPF filter or VM encounters a fault, the QNX microkernel and your 1 kHz real-time control loop keep running untouched.
+Unlike standalone `uBPF` ports (such as `qnx/codelabs#119`), `qnx-bpf` ships four integrated capabilities:
+1. A self-contained W^X-safe C11 eBPF VM wired into a `secpol`-enforced QNX resource manager (`qnx-bpfd`), including `-O` stock-driver overlay mode (verified live on `/dev/random` with zero driver changes).
+2. A live QNX 8.0 kernel-trace consumer (`qnx-bpf-trace`) that attaches to `TraceEvent(_NTO_TRACE_LOGGER_ATTACH / _NTO_TRACE_WAITBUFFER_CPU)`, executes verified BPF probes on live kernel events, and writes `.kev` flight-recorder snapshots.
+3. Hard real-time isolation using `SCHED_SPORADIC` and `ThreadCtl(_NTO_TCTL_RUNMASK)` on Core 1 so the Core 0 control loop keeps running untouched.
+4. Lock-free `/dev/shmem` telemetry maps and a Verified QNX 8.0 Replay Studio.
 
 ![Linux Ring-0 eBPF vs QNX OS 8.0 Microkernel-Isolated Userspace eBPF](01-microkernel-ebpf-architecture.svg)
 
 ### What you will learn
 - How to design a shared C11 ABI that respects QNX's 14-bit `devctl()` size limit using `_Static_assert` and `MsgSendv()`.
 - How to compile standalone C eBPF filters with `clang -O2 -target bpf` and enforce a deterministic 1,024-instruction, forward-jump-only static verifier.
-- How to build a mediating QNX resource manager (`resmgr_attach`, `iofunc_*`, `ChannelCreate(_NTO_CHF_FIXED_PRIORITY)`) that proxies any `/dev/*` device path.
+- How to build a mediating QNX resource manager (`resmgr_attach`, `iofunc_*`, `ChannelCreate(_NTO_CHF_FIXED_PRIORITY)`) that proxies custom or stock `/dev/*` devices (`-O` overlay mode with `_RESMGR_FLAG_BEFORE`).
 - How to enforce mandatory zero-bypass mediation using QNX 8.0 `secpol` (`secpolcompile`, `secpolpush`, `on -T`), returning kernel `EPERM` on direct bypass attempts.
 - How to isolate eBPF probe CPU usage on QNX OS 8.0 using `SCHED_SPORADIC` and `ThreadCtl(_NTO_TCTL_RUNMASK)` (replacing discontinued `SCHED_APS`).
+- How to attach `qnx-bpf-trace` to live QNX 8.0 kernel trace buffers (`TraceEvent`), compute live latency histograms, and dump `.kev` flight-recorder snapshots.
 - How to stream lock-free telemetry over `/dev/shmem` using a sequence counter and verify CPU core pinning with `tracelogger` and `traceprinter`.
 
 <aside class="positive">
-<strong>Try it in your browser first:</strong> You can explore the interactive web edition of this codelab (including live Verifier and secpol sandboxes) at <a href="https://qnx-bpf.bettersandeep.com/">qnx-bpf.bettersandeep.com</a>, or inspect 4 real QNX OS 8.0 recorded captures in the <a href="https://qnx-bpf.bettersandeep.com/studio/">Live Verified Replay Studio</a>.
+<strong>Try it in your browser first:</strong> You can explore the interactive web edition of this codelab (including live Verifier and secpol sandboxes) at <a href="https://qnx-bpf.bettersandeep.com/">qnx-bpf.bettersandeep.com</a>, or inspect 5 real QNX OS 8.0 recorded captures in the <a href="https://qnx-bpf.bettersandeep.com/studio/">Live Verified Replay Studio</a>.
 </aside>
 
 ## Prerequisites, Cross-Compile, and QNX 8.0 QEMU Boot

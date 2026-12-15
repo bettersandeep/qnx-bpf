@@ -2,128 +2,127 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 /*
- * The 1-Millisecond City (QNX-BPF 3D):
- * Interactive isometric Three.js visualization of microkernel-isolated eBPF on QNX OS 8.0.
- * Maps 1:1 to real verified QNX 8.0 binaries, secpol types, and QEMU/tracelogger evidence.
+ * QNX-BPF 3D Smart Factory:
+ * Architectural Three.js visualization of microkernel-isolated eBPF on QNX OS 8.0.
+ * Features conveyor belts with rolling crates, an overhead laser QC gantry,
+ * an articulated 1 kHz robot arm, a secpol laser-pylon fence, and a glass Control Room.
  */
 
 const BUILDINGS = {
   procnto: {
-    name: "Factory Power Core (procnto)",
+    name: "Factory Power Core (procnto Microkernel)",
     role: "QNX OS 8.0 Microkernel (Kernel 2.8.0)",
     step: 1,
     pos: [0, 0, 0],
-    cam: [15, 13, 15],
+    cam: [16, 13.5, 17],
     file: "QNX OS 8.0 procnto (MsgSend / MsgReceive / MsgReply)",
     metric: "0 untrusted QC bytecode instructions in ring 0",
-    summary: "The factory's central microkernel core. Unlike Linux, QC software never runs inside the power core - every station lives in its own isolated user-space building.",
+    summary: "Unlike Linux, where eBPF runs inside the kernel, QNX keeps its microkernel tiny. Every station lives in its own isolated user-space process connected only by message passing.",
   },
   client: {
     name: "Assembly Line Feed",
     role: "Client: untrusted_client_t (uid 1000)",
     step: 6,
-    pos: [-9.5, 0, 2.5],
-    cam: [-14, 10, 12],
+    pos: [-10, 0, 3],
+    cam: [-15, 10, 13],
     file: "src/demo_targets/rt_control_loop.c (-b bypass test)",
     metric: "Direct shortcut blocked in kernel with EPERM",
-    summary: "Sends sensor readings and parts down the conveyor toward the Packing Bay. Every part must pass through the QC Inspection Gate first.",
+    summary: "Produces parts (sensor frames) and sends them down the conveyor belt toward the Packing Bay. Every part must pass through the eBPF QC Gate first.",
   },
   bpfd: {
     name: "eBPF QC Inspection Gate (Core 1)",
     role: "qnx-bpfd (qnx_bpfd_t) | SCHED_SPORADIC 8s",
     step: 3,
-    pos: [-1.5, 0, 6.2],
-    cam: [-2, 11, 17],
+    pos: [-0.5, 0, 6.2],
+    cam: [-0.5, 10.5, 17.5],
     file: "src/bpfd/bpfd_main.c + bpf_progs/sensor_guard.bpf.c",
-    metric: "1,168/1,168 VM checks | +6.22 us QC check | 31,251 live parts",
-    summary: "Hot-swappable QC gate on /dev/sensor0. Runs verified clang -target bpf rules (<=1,024 insns, no loops) to catch bad parts and alert the Control Room without stopping the line.",
+    metric: "1,168/1,168 VM checks | +6.22 us QC check | 31,251 live calls",
+    summary: "An overhead eBPF inspection gantry serving /dev/sensor0 (or any /dev/* via -p/-b). Hot-loads clang -target bpf rules to catch defective parts without stopping or rebooting the factory.",
   },
   driver: {
     name: "Packing Bay (/dev/priv/sensor0)",
     role: "Driver: sensor_drv_t | Fixed Prio 10r",
     step: 5,
-    pos: [9.2, 0, 2.5],
-    cam: [16, 10, 11],
+    pos: [9.8, 0, 3],
+    cam: [16.5, 10, 12],
     file: "src/demo_targets/sensor_backend.c (_NTO_CHF_FIXED_PRIORITY)",
     metric: "Direct read: 64.25 us | Fixed prio 10r (no prio leak)",
-    summary: "Protected behind the translucent QNX secpol Safety Fence. Only the QC Inspection Gate can enter; uninspected shortcuts are blocked by the kernel with EPERM.",
+    summary: "Walled off by the QNX secpol laser fence. Only qnx_bpfd_t has a channel-connect rule. Any station trying to skip QC is stopped in the kernel with EPERM.",
   },
   brakes: {
     name: "1 kHz Safety Robot Arm (Core 0)",
     role: "rt_control_loop (rt_ctrl_t) | SCHED_FIFO 50f",
     step: 7,
-    pos: [0, 0, -9.2],
-    cam: [8, 11, -18],
+    pos: [-1.5, 0, -8.5],
+    cam: [7, 10.5, -17.5],
     file: "src/demo_targets/rt_control_loop.c (RUNMASK Core 0)",
     metric: "Verified on CPU:00 at prio 50f via QNX tracelogger",
-    summary: "Moves on a strict 1 ms real-time rhythm. Pinned to Core 0 via RUNMASK so heavy QC inspection floods on Core 1 never slow down the safety arm.",
+    summary: "High-speed robotic arm moving on a strict 1 ms schedule. Pinned to Core 0 via RUNMASK so heavy QC inspection floods on Core 1 never slow it down.",
   },
   shmem: {
     name: "Control Room Alert Tower",
     role: "/dev/shmem/qnxbpf_maps | qnxbpf_bridge_t",
     step: 8,
-    pos: [7.8, 0, -6.5],
-    cam: [16, 10, -13],
+    pos: [8.5, 0, -6.8],
+    cam: [16.5, 10.5, -13.5],
     file: "src/bpfd/bpfd_shm.c + src/bpfd/qnxbpf_bridge.c",
     metric: "21,472-byte lock-free seqlock SHM | 0 TSan races",
-    summary: "Receives live QC pass/reject counts, defective part alerts, and secpol breach alarms without ever locking or slowing down the factory floor.",
+    summary: "Receives live QC pass/reject counters, defective part alerts, and secpol breach alarms via lock-free shared memory without ever blocking the factory floor.",
   },
 };
 
 const STORY_ACTS = [
   {
-    title: "Act 1 of 5 - Welcome to the QNX Smart Factory",
-    text: "Parts travel from the Assembly Line (West) through the eBPF QC Gate to the Packing Bay (East). Meanwhile, the 1 kHz Safety Robot Arm (North, Core 0) runs non-stop and cannot be rebooted.",
+    title: "What You Are Looking At (QNX OS 8.0 + eBPF)",
+    text: "eBPF lets you load tiny inspection programs into a live system without rebooting. On Linux, eBPF runs inside the kernel (one bug can crash everything). Here on QNX OS 8.0, eBPF runs as a safe user-space QC Gate inspecting parts on a live factory conveyor.",
     focus: "procnto",
   },
   {
-    title: "Act 2 of 5 - Catching Defective Parts Without Stopping the Line",
-    text: "A faulty sensor sends a defective part (value=9999, 0x900). Instead of shutting down and rebuilding the driver, we hot-load sensor_guard.bpf.o into the QC Gate - it rejects the bad part in +6.22 us and alerts the Control Room.",
+    title: "Step 1: Catching Defective Parts Without Stopping the Line",
+    text: "A faulty sensor puts a defective amber crate (value=9999) on the belt. Our hot-loaded sensor_guard.bpf.o filter scans it under the laser gantry in +6.22 us, kicks it off the belt (errno=13), and alerts the Control Room - zero driver rebuild or reboot.",
     focus: "bpfd",
   },
   {
-    title: "Act 3 of 5 - Blocking Uninspected Shortcuts (secpol)",
-    text: "What if a buggy station tries to bypass QC and push parts straight to the Packing Bay (/dev/priv/sensor0)? The QNX secpol Safety Fence blocks it in the kernel with EPERM and alerts the Control Room.",
+    title: "Step 2: Stopping Uninspected Shortcuts (QNX secpol)",
+    text: "What if a buggy app tries to skip QC and dump crates directly into the Packing Bay (/dev/priv/sensor0)? QNX secpol's laser fence blocks it in the kernel with EPERM and flashes an alarm.",
     focus: "driver",
   },
   {
-    title: "Act 4 of 5 - Protecting the Safety Arm Under Heavy QC Load",
-    text: "A heavy inspection flood (31,251 checks) hits Core 1. QNX SCHED_SPORADIC (15ms/100ms) throttles QC workers to priority 8s and RUNMASK isolates Core 0, so the 1 kHz Safety Arm never misses a beat.",
+    title: "Step 3: Keeping the 1 kHz Robot Arm Safe Under QC Flood",
+    text: "When 31,251 heavy QC checks flood Core 1, QNX SCHED_SPORADIC (15ms/100ms) throttles QC workers to priority 8s and RUNMASK pins the 1 kHz Safety Robot Arm to Core 0 (50f). The arm never misses a beat.",
     focus: "brakes",
   },
   {
-    title: "Act 5 of 5 - Live Fault Drills & Control Room Alerts",
-    text: "Use chaos_fault.bpf.o to inject simulated EIO jams and test factory recovery live, while /dev/shmem streams every alert to QNX-BPF Studio. Flip to Text Codelab anytime to build it yourself.",
+    title: "Step 4: Live Fault Drills & Control Room Alerts",
+    text: "Attach chaos_fault.bpf.o to simulate EIO jams and test recovery live while /dev/shmem streams every alert to QNX-BPF Studio. Click Text Codelab above to build and run the real C code on QNX 8.0.",
     focus: "shmem",
   },
 ];
 
 const THEMES = {
   day: {
-    sky: 0xdbe7f2,
-    fog: 0xdbe7f2,
-    ground: 0xc9d7e3,
-    slab: 0xe9eef2,
-    road: 0x334155,
+    sky: 0xd9e6f2,
+    fog: 0xd9e6f2,
+    ground: 0xc5d4e2,
+    slab: 0xe6ecf1,
     ambient: 0xffffff,
-    ambientInt: 0.78,
-    sunColor: 0xfff3dc,
-    sunInt: 1.25,
+    ambientInt: 0.72,
+    sunColor: 0xfff1d6,
+    sunInt: 1.35,
     gridA: 0x94a3b8,
     gridB: 0xcbd5e1,
   },
   night: {
-    sky: 0x0b1220,
-    fog: 0x0b1220,
-    ground: 0x090f1a,
-    slab: 0x131d2e,
-    road: 0x1e293b,
+    sky: 0x0a101d,
+    fog: 0x0a101d,
+    ground: 0x070c16,
+    slab: 0x111a2c,
     ambient: 0x93c5fd,
-    ambientInt: 0.45,
+    ambientInt: 0.42,
     sunColor: 0x60a5fa,
-    sunInt: 0.9,
+    sunInt: 0.95,
     gridA: 0x1e3a5f,
-    gridB: 0x162438,
+    gridB: 0x142236,
   },
 };
 
@@ -139,30 +138,30 @@ export function initQnxCity(container, callbacks) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.08;
+  renderer.toneMappingExposure = 1.06;
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(38, 1, 0.5, 160);
-  camera.position.set(17, 15, 19);
+  const camera = new THREE.PerspectiveCamera(36, 1, 0.5, 170);
+  camera.position.set(17, 14.5, 20);
 
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
   controls.dampingFactor = 0.07;
-  controls.maxPolarAngle = Math.PI / 2.15;
+  controls.maxPolarAngle = Math.PI / 2.18;
   controls.minDistance = 9;
-  controls.maxDistance = 42;
-  controls.target.set(0, 1.2, 0);
+  controls.maxDistance = 44;
+  controls.target.set(0, 1.3, 0.5);
 
-  const ambientLight = new THREE.AmbientLight(0xffffff, 0.75);
+  const ambientLight = new THREE.AmbientLight(0xffffff, 0.72);
   scene.add(ambientLight);
 
-  const sunLight = new THREE.DirectionalLight(0xfff3dc, 1.25);
-  sunLight.position.set(18, 28, 14);
+  const sunLight = new THREE.DirectionalLight(0xfff1d6, 1.35);
+  sunLight.position.set(20, 30, 16);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(2048, 2048);
   sunLight.shadow.camera.near = 2;
-  sunLight.shadow.camera.far = 70;
-  const d = 22;
+  sunLight.shadow.camera.far = 75;
+  const d = 23;
   sunLight.shadow.camera.left = -d;
   sunLight.shadow.camera.right = d;
   sunLight.shadow.camera.top = d;
@@ -170,67 +169,109 @@ export function initQnxCity(container, callbacks) {
   sunLight.shadow.bias = -0.0005;
   scene.add(sunLight);
 
-  const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.45);
-  rimLight.position.set(-16, 12, -16);
+  const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.42);
+  rimLight.position.set(-18, 12, -16);
   scene.add(rimLight);
 
-  /* Ground & QNX Microkernel Circuit Island */
-  const groundMat = new THREE.MeshStandardMaterial({ color: 0xc9d7e3, roughness: 0.92 });
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(140, 140), groundMat);
+  /* Shared Materials */
+  const matConcrete = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.75, metalness: 0.06 });
+  const matSteel = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.45, metalness: 0.6 });
+  const matDarkMetal = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.65 });
+  const matGlass = new THREE.MeshPhysicalMaterial({ color: 0x38bdf8, roughness: 0.12, metalness: 0.15, transparent: true, opacity: 0.52 });
+  const matSafetyOrange = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.45, metalness: 0.25 });
+  const matTeal = new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.42, metalness: 0.3 });
+
+  /* Ground & Raised Factory Floor Island */
+  const groundMat = new THREE.MeshStandardMaterial({ color: 0xc5d4e2, roughness: 0.92 });
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), groundMat);
   ground.rotation.x = -Math.PI / 2;
-  ground.position.y = -0.65;
+  ground.position.y = -0.8;
   ground.receiveShadow = true;
   scene.add(ground);
 
-  const slabMat = new THREE.MeshStandardMaterial({ color: 0xe9eef2, roughness: 0.72, metalness: 0.08 });
-  const slab = new THREE.Mesh(new THREE.BoxGeometry(28, 0.7, 26), slabMat);
-  slab.position.y = -0.35;
+  const slabMat = new THREE.MeshStandardMaterial({ color: 0xe6ecf1, roughness: 0.72, metalness: 0.08 });
+  const slab = new THREE.Mesh(new THREE.BoxGeometry(30, 0.8, 26), slabMat);
+  slab.position.y = -0.4;
   slab.receiveShadow = true;
   slab.castShadow = true;
   scene.add(slab);
 
-  /* Core 0 (North) and Core 1 (South) subtle district pads */
-  const core0Pad = new THREE.Mesh(
-    new THREE.BoxGeometry(10.5, 0.08, 7.6),
-    new THREE.MeshStandardMaterial({ color: 0x10b981, transparent: true, opacity: 0.18 })
-  );
-  core0Pad.position.set(0, 0.03, -9.2);
-  scene.add(core0Pad);
+  const slabTrim = new THREE.Mesh(new THREE.BoxGeometry(30.3, 0.16, 26.3), matDarkMetal);
+  slabTrim.position.y = -0.72;
+  scene.add(slabTrim);
 
-  const core1Pad = new THREE.Mesh(
-    new THREE.BoxGeometry(11.5, 0.08, 7.2),
-    new THREE.MeshStandardMaterial({ color: 0x0ea5e9, transparent: true, opacity: 0.16 })
-  );
-  core1Pad.position.set(-1.5, 0.03, 6.2);
-  scene.add(core1Pad);
-
-  let gridHelper = new THREE.GridHelper(26, 26, 0x94a3b8, 0xcbd5e1);
+  let gridHelper = new THREE.GridHelper(28, 28, 0x94a3b8, 0xcbd5e1);
   gridHelper.position.y = 0.01;
   scene.add(gridHelper);
 
-  /* Helper to make road segments */
-  const roadMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85 });
-  function addRoad(x1, z1, x2, z2, width = 1.15) {
+  /* Core 0 (North) and Core 1 (South) Floor Zone Pads */
+  const core0Pad = new THREE.Mesh(
+    new THREE.BoxGeometry(10, 0.07, 7.2),
+    new THREE.MeshStandardMaterial({ color: 0x10b981, transparent: true, opacity: 0.2 })
+  );
+  core0Pad.position.set(-1.5, 0.035, -8.5);
+  scene.add(core0Pad);
+
+  const core1Pad = new THREE.Mesh(
+    new THREE.BoxGeometry(11.5, 0.07, 6.8),
+    new THREE.MeshStandardMaterial({ color: 0x0ea5e9, transparent: true, opacity: 0.16 })
+  );
+  core1Pad.position.set(-0.5, 0.035, 6.2);
+  scene.add(core1Pad);
+
+  /* Raised Conveyor Belt Builder (with metallic side rails & legs) */
+  function buildConveyor(x1, z1, x2, z2) {
     const dx = x2 - x1;
     const dz = z2 - z1;
     const len = Math.hypot(dx, dz);
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(len, 0.08, width), roadMat);
-    mesh.position.set((x1 + x2) / 2, 0.04, (z1 + z2) / 2);
+    const group = new THREE.Group();
+    group.position.set((x1 + x2) / 2, 0, (z1 + z2) / 2);
+    group.rotation.y = -Math.atan2(dz, dx);
+
+    const belt = new THREE.Mesh(new THREE.BoxGeometry(len, 0.16, 1.35), matDarkMetal);
+    belt.position.y = 0.48;
+    belt.receiveShadow = true;
+    belt.castShadow = true;
+    group.add(belt);
+
+    for (const side of [-0.72, 0.72]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.24, 0.1), matSteel);
+      rail.position.set(0, 0.56, side);
+      rail.castShadow = true;
+      group.add(rail);
+    }
+    const legCount = Math.max(2, Math.floor(len / 3.2));
+    for (let i = 0; i <= legCount; i++) {
+      const lx = -len / 2 + (i / legCount) * len;
+      for (const side of [-0.62, 0.62]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.48, 0.12), matSteel);
+        leg.position.set(lx, 0.24, side);
+        group.add(leg);
+      }
+    }
+    scene.add(group);
+  }
+  buildConveyor(-8.2, 3.0, -2.5, 6.2);  // Assembly Line -> QC Gate
+  buildConveyor(1.5, 6.2, 7.6, 3.0);    // QC Gate -> Packing Bay
+
+  /* Glowing Microkernel IPC Bus Conduits on the floor */
+  const conduitMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, emissive: 0x0284c7, emissiveIntensity: 0.45 });
+  function buildConduit(x1, z1, x2, z2) {
+    const dx = x2 - x1;
+    const dz = z2 - z1;
+    const len = Math.hypot(dx, dz);
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(len, 0.08, 0.22), conduitMat);
+    mesh.position.set((x1 + x2) / 2, 0.05, (z1 + z2) / 2);
     mesh.rotation.y = -Math.atan2(dz, dx);
-    mesh.receiveShadow = true;
     scene.add(mesh);
   }
-  addRoad(-9.5, 2.5, -1.5, 6.2);   // Client -> qnx-bpfd
-  addRoad(-1.5, 6.2, 9.2, 2.5);    // qnx-bpfd -> Sensor Vault (authorized secpol tunnel)
-  addRoad(-1.5, 6.2, 0, 0);        // qnx-bpfd -> procnto
-  addRoad(0, 0, 0, -9.2);          // procnto -> 1 kHz Brake Tower
-  addRoad(0, 0, 7.8, -6.5);        // procnto -> /dev/shmem Spire
-  addRoad(-1.5, 6.2, 7.8, -6.5, 0.55); // qnx-bpfd -> /dev/shmem
+  buildConduit(0, 0, -0.5, 6.2);
+  buildConduit(0, 0, -1.5, -8.5);
+  buildConduit(0, 0, 8.5, -6.8);
+  buildConduit(-0.5, 6.2, 8.5, -6.8);
 
-  /* Clickable building registry */
+  /* Clickable Building Registry & Crisp Floating Labels */
   const pickables = [];
-  const buildingGroups = {};
-
   function tagBuilding(group, key) {
     group.traverse((obj) => {
       if (obj.isMesh) {
@@ -240,212 +281,291 @@ export function initQnxCity(container, callbacks) {
         pickables.push(obj);
       }
     });
-    buildingGroups[key] = group;
     scene.add(group);
   }
 
   function makeLabelSprite(title, subtitle, accentHex) {
     const c = document.createElement("canvas");
-    c.width = 420;
-    c.height = 112;
+    c.width = 440;
+    c.height = 108;
     const ctx = c.getContext("2d");
-    ctx.fillStyle = "rgba(15, 23, 42, 0.86)";
+    ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
     ctx.beginPath();
-    ctx.roundRect(8, 8, 404, 96, 14);
+    ctx.roundRect(6, 6, 428, 96, 12);
     ctx.fill();
     ctx.strokeStyle = accentHex;
-    ctx.lineWidth = 4;
+    ctx.lineWidth = 3.5;
     ctx.stroke();
     ctx.fillStyle = "#f8fafc";
-    ctx.font = "600 28px -apple-system, BlinkMacSystemFont, sans-serif";
+    ctx.font = "600 26px -apple-system, BlinkMacSystemFont, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText(title, 210, 48);
+    ctx.fillText(title, 220, 46);
     ctx.fillStyle = accentHex;
-    ctx.font = "600 21px ui-monospace, Menlo, monospace";
-    ctx.fillText(subtitle, 210, 82);
+    ctx.font = "600 20px ui-monospace, Menlo, monospace";
+    ctx.fillText(subtitle, 220, 80);
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
-    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
-    const spr = new THREE.Sprite(mat);
-    spr.scale.set(4.6, 1.22, 1);
+    const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+    spr.scale.set(4.5, 1.1, 1);
     return spr;
   }
 
-  /* 1. procnto Microkernel City Hall (Center) */
+  /* =========================================================
+   * 1. Factory Power Core (procnto Microkernel - Center)
+   * ========================================================= */
   const procntoGroup = new THREE.Group();
-  procntoGroup.position.set(0, 0, 0);
-  const hallBase = new THREE.Mesh(
-    new THREE.CylinderGeometry(2.5, 2.8, 1.3, 8),
-    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45, metalness: 0.15 })
+  const pPlinth = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.9, 0.55, 8), matConcrete);
+  pPlinth.position.y = 0.275;
+  procntoGroup.add(pPlinth);
+  const pCore = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.7, 2.4, 8), matGlass);
+  pCore.position.y = 1.65;
+  procntoGroup.add(pCore);
+  const pInner = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.85, 0.85, 2.2, 8),
+    new THREE.MeshStandardMaterial({ color: 0x0ea5e9, emissive: 0x0284c7, emissiveIntensity: 0.7 })
   );
-  hallBase.position.y = 0.65;
-  procntoGroup.add(hallBase);
-  const hallCore = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.55, 1.85, 2.2, 8),
-    new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.25, metalness: 0.45, emissive: 0x0369a1, emissiveIntensity: 0.25 })
+  pInner.position.y = 1.65;
+  procntoGroup.add(pInner);
+  for (let i = 0; i < 4; i++) {
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(3.6, 1.9, 0.2), matSteel);
+    fin.position.y = 1.45;
+    fin.rotation.y = (i * Math.PI) / 4;
+    procntoGroup.add(fin);
+  }
+  const pCrown = new THREE.Mesh(
+    new THREE.TorusGeometry(1.55, 0.12, 10, 32),
+    new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x38bdf8, emissiveIntensity: 0.75 })
   );
-  hallCore.position.y = 2.1;
-  procntoGroup.add(hallCore);
-  const hallCrown = new THREE.Mesh(
-    new THREE.TorusGeometry(1.7, 0.14, 12, 32),
-    new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 0.6 })
-  );
-  hallCrown.rotation.x = Math.PI / 2;
-  hallCrown.position.y = 3.25;
-  procntoGroup.add(hallCrown);
-  const procntoLbl = makeLabelSprite("Factory Power Core", "QNX 8.0 procnto", "#38bdf8");
-  procntoLbl.position.set(0, 4.9, 0);
-  procntoGroup.add(procntoLbl);
+  pCrown.rotation.x = Math.PI / 2;
+  pCrown.position.y = 3.0;
+  procntoGroup.add(pCrown);
+  const pLbl = makeLabelSprite("Factory Power Core", "QNX 8.0 procnto", "#38bdf8");
+  pLbl.position.set(0, 4.7, 0);
+  procntoGroup.add(pLbl);
   tagBuilding(procntoGroup, "procnto");
 
-  /* 2. Untrusted Client Tower (West) */
+  /* =========================================================
+   * 2. Assembly Line Feed (West - Industrial Sawtooth Hall)
+   * ========================================================= */
   const clientGroup = new THREE.Group();
-  clientGroup.position.set(-9.5, 0, 2.5);
-  const cTower = new THREE.Mesh(
-    new THREE.BoxGeometry(2.8, 3.6, 2.8),
-    new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.6, metalness: 0.2 })
-  );
-  cTower.position.y = 1.8;
-  clientGroup.add(cTower);
-  const cRoof = new THREE.Mesh(
-    new THREE.BoxGeometry(2.2, 0.4, 2.2),
-    new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xd97706, emissiveIntensity: 0.3 })
-  );
-  cRoof.position.y = 3.8;
-  clientGroup.add(cRoof);
-  const clientLbl = makeLabelSprite("Assembly Line Feed", "untrusted_client_t", "#fbbf24");
-  clientLbl.position.set(0, 5.2, 0);
-  clientGroup.add(clientLbl);
+  clientGroup.position.set(-10, 0, 3);
+  const cHall = new THREE.Mesh(new THREE.BoxGeometry(4.0, 2.8, 4.2), matConcrete);
+  cHall.position.y = 1.4;
+  clientGroup.add(cHall);
+  const cStripe = new THREE.Mesh(new THREE.BoxGeometry(4.08, 0.28, 4.28), matSafetyOrange);
+  cStripe.position.y = 2.45;
+  clientGroup.add(cStripe);
+  /* Sawtooth industrial roof bays */
+  for (let z = -1.2; z <= 1.2; z += 1.2) {
+    const prism = new THREE.Mesh(new THREE.ConeGeometry(0.95, 3.8, 3), matSteel);
+    prism.rotation.z = Math.PI / 2;
+    prism.position.set(0, 3.25, z);
+    clientGroup.add(prism);
+  }
+  /* Loading bay opening facing conveyor */
+  const cBay = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1.5, 1.8), matDarkMetal);
+  cBay.position.set(1.92, 0.8, 0);
+  clientGroup.add(cBay);
+  const cLbl = makeLabelSprite("Assembly Line Feed", "untrusted_client_t", "#fbbf24");
+  cLbl.position.set(0, 5.1, 0);
+  clientGroup.add(cLbl);
   tagBuilding(clientGroup, "client");
 
-  /* 3. qnx-bpfd Customs Fortress (Core 1) */
+  /* =========================================================
+   * 3. eBPF QC Inspection Gate (Core 1 - Laser Gantry + Chute)
+   * ========================================================= */
   const bpfdGroup = new THREE.Group();
-  bpfdGroup.position.set(-1.5, 0, 6.2);
-  const bpfdBody = new THREE.Mesh(
-    new THREE.BoxGeometry(4.4, 2.6, 3.4),
-    new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.4, metalness: 0.25 })
-  );
-  bpfdBody.position.y = 1.3;
-  bpfdGroup.add(bpfdBody);
-  /* Static Verifier Gate Arch */
-  const gateMat = new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x10b981, emissiveIntensity: 0.55 });
-  const gateTop = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.35, 0.45), gateMat);
-  gateTop.position.set(0, 3.1, 0);
-  bpfdGroup.add(gateTop);
+  bpfdGroup.position.set(-0.5, 0, 6.2);
+  /* Two heavy gantry pillars straddling the conveyor */
+  for (const sz of [-1.65, 1.65]) {
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.5, 3.4, 0.9), matTeal);
+    pillar.position.set(0, 1.7, sz);
+    bpfdGroup.add(pillar);
+    /* Blinking server LED strip */
+    const led = new THREE.Mesh(
+      new THREE.BoxGeometry(0.16, 2.2, 0.16),
+      new THREE.MeshStandardMaterial({ color: 0x2dd4bf, emissive: 0x14b8a6, emissiveIntensity: 0.9 })
+    );
+    led.position.set(0.75, 1.7, sz);
+    bpfdGroup.add(led);
+  }
+  /* Overhead QC Scanner Bridge */
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.9, 4.4), matDarkMetal);
+  bridge.position.y = 3.55;
+  bpfdGroup.add(bridge);
+  const bridgeCap = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.18, 4.5), matTeal);
+  bridgeCap.position.y = 4.05;
+  bpfdGroup.add(bridgeCap);
+  /* Sweeping translucent laser scan curtain */
+  const laserCurtainMat = new THREE.MeshBasicMaterial({
+    color: 0x10b981,
+    transparent: true,
+    opacity: 0.28,
+    side: THREE.DoubleSide,
+  });
+  const laserCurtain = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 2.6), laserCurtainMat);
+  laserCurtain.rotation.y = Math.PI / 2;
+  laserCurtain.position.set(0, 1.85, 0);
+  bpfdGroup.add(laserCurtain);
+  /* Reject Chute (angled ramp where defective parts get kicked out) */
+  const chute = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.14, 2.4), matSafetyOrange);
+  chute.position.set(0, 0.42, 2.75);
+  chute.rotation.x = 0.24;
+  bpfdGroup.add(chute);
   /* Live SCHED_SPORADIC 3D Budget Pillar */
-  const budgetMat = new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x06b6d4, emissiveIntensity: 0.5 });
-  const budgetBar = new THREE.Mesh(new THREE.BoxGeometry(0.6, 2.4, 0.6), budgetMat);
-  budgetBar.position.set(2.8, 1.2, 0);
+  const budgetMat = new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x06b6d4, emissiveIntensity: 0.6 });
+  const budgetBar = new THREE.Mesh(new THREE.BoxGeometry(0.55, 2.6, 0.55), budgetMat);
+  budgetBar.position.set(-2.3, 1.3, 1.5);
   bpfdGroup.add(budgetBar);
-  const bpfdLbl = makeLabelSprite("eBPF QC Gate (Core 1)", "qnx-bpfd | Verifier + VM", "#2dd4bf");
-  bpfdLbl.position.set(0, 4.9, 0);
-  bpfdGroup.add(bpfdLbl);
+  const bLbl = makeLabelSprite("eBPF QC Gate (Core 1)", "qnx-bpfd | Verifier + VM", "#2dd4bf");
+  bLbl.position.set(0, 5.5, 0);
+  bpfdGroup.add(bLbl);
   tagBuilding(bpfdGroup, "bpfd");
 
-  /* 4. Sensor Driver Vault + Translucent secpol Dome (East) */
+  /* =========================================================
+   * 4. Packing Bay + QNX secpol Laser-Pylon Safety Fence (East)
+   * ========================================================= */
   const driverGroup = new THREE.Group();
-  driverGroup.position.set(9.2, 0, 2.5);
-  const vault = new THREE.Mesh(
-    new THREE.BoxGeometry(2.8, 2.6, 2.8),
-    new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.5 })
-  );
-  vault.position.y = 1.3;
-  driverGroup.add(vault);
-  const secpolDomeMat = new THREE.MeshPhysicalMaterial({
-    color: 0x38bdf8,
-    emissive: 0x0284c7,
-    emissiveIntensity: 0.22,
-    transparent: true,
-    opacity: 0.24,
-    roughness: 0.15,
-    metalness: 0.1,
-    wireframe: false,
-  });
-  const secpolDome = new THREE.Mesh(new THREE.SphereGeometry(2.9, 24, 16, 0, Math.PI * 2, 0, Math.PI / 2), secpolDomeMat);
-  secpolDome.position.y = 0.05;
-  driverGroup.add(secpolDome);
-  const secpolWire = new THREE.Mesh(
-    new THREE.SphereGeometry(2.94, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2),
-    new THREE.MeshBasicMaterial({ color: 0x38bdf8, wireframe: true, transparent: true, opacity: 0.35 })
-  );
-  secpolWire.position.y = 0.05;
-  driverGroup.add(secpolWire);
-  const driverLbl = makeLabelSprite("Packing Bay (/dev/priv)", "secpol Fence | prio 10r", "#38bdf8");
-  driverLbl.position.set(0, 4.5, 0);
-  driverGroup.add(driverLbl);
+  driverGroup.position.set(9.8, 0, 3);
+  const pBay = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.6, 3.8), matConcrete);
+  pBay.position.y = 1.3;
+  driverGroup.add(pBay);
+  const pRoof = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.3, 4.0), matDarkMetal);
+  pRoof.position.y = 2.75;
+  driverGroup.add(pRoof);
+  /* Stacked crates inside loading dock */
+  for (let i = 0; i < 3; i++) {
+    const stack = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.65, 0.65), matSafetyOrange);
+    stack.position.set(-1.95, 0.325 + i * 0.66, -1.1);
+    driverGroup.add(stack);
+  }
+  /* Hexagonal secpol Laser Safety Fence (6 pylons + glowing shield rails) */
+  const fenceMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.55 });
+  const fenceRadius = 3.35;
+  for (let i = 0; i < 6; i++) {
+    const a1 = (i / 6) * Math.PI * 2;
+    const a2 = ((i + 1) / 6) * Math.PI * 2;
+    const x1 = Math.cos(a1) * fenceRadius, z1 = Math.sin(a1) * fenceRadius;
+    const x2 = Math.cos(a2) * fenceRadius, z2 = Math.sin(a2) * fenceRadius;
+    const pylon = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 2.2, 8), matDarkMetal);
+    pylon.position.set(x1, 1.1, z1);
+    driverGroup.add(pylon);
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 10), fenceMat);
+    tip.position.set(x1, 2.25, z1);
+    driverGroup.add(tip);
+    /* Energy laser bars between pylons */
+    const segLen = Math.hypot(x2 - x1, z2 - z1);
+    for (const ry of [0.85, 1.65]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.08, 0.08), fenceMat);
+      rail.position.set((x1 + x2) / 2, ry, (z1 + z2) / 2);
+      rail.rotation.y = -Math.atan2(z2 - z1, x2 - x1);
+      driverGroup.add(rail);
+    }
+  }
+  const dLbl = makeLabelSprite("Packing Bay (/dev/priv)", "secpol Fence | prio 10r", "#38bdf8");
+  dLbl.position.set(0, 4.7, 0);
+  driverGroup.add(dLbl);
   tagBuilding(driverGroup, "driver");
 
-  /* 5. 1 kHz Brake & Steering Tower (Core 0, North) */
+  /* =========================================================
+   * 5. 1 kHz Safety Robot Arm (Core 0 - Articulated Industrial Arm)
+   * ========================================================= */
   const brakeGroup = new THREE.Group();
-  brakeGroup.position.set(0, 0, -9.2);
-  const brakeTower = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.4, 1.9, 5.2, 12),
-    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35, metalness: 0.2 })
-  );
-  brakeTower.position.y = 2.6;
-  brakeGroup.add(brakeTower);
-  const brakeBeaconMat = new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x10b981, emissiveIntensity: 0.85 });
-  const brakeBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.65, 16, 16), brakeBeaconMat);
-  brakeBeacon.position.y = 5.6;
-  brakeGroup.add(brakeBeacon);
+  brakeGroup.position.set(-1.5, 0, -8.5);
+  const rPedestal = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.9, 0.9, 12), matDarkMetal);
+  rPedestal.position.y = 0.45;
+  brakeGroup.add(rPedestal);
+
+  const armTurret = new THREE.Group();
+  armTurret.position.y = 0.95;
+  const turretBody = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.1, 0.9, 10), matSafetyOrange);
+  turretBody.position.y = 0.45;
+  armTurret.add(turretBody);
+
+  const lowerBoom = new THREE.Mesh(new THREE.BoxGeometry(0.55, 2.8, 0.55), matSafetyOrange);
+  lowerBoom.position.set(0, 1.9, 0.35);
+  lowerBoom.rotation.x = 0.25;
+  armTurret.add(lowerBoom);
+
+  const elbow = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.85, 12), matDarkMetal);
+  elbow.rotation.z = Math.PI / 2;
+  elbow.position.set(0, 3.25, 0.72);
+  armTurret.add(elbow);
+
+  const upperBoom = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 2.6), matConcrete);
+  upperBoom.position.set(0, 3.35, 1.95);
+  armTurret.add(upperBoom);
+
+  const wrist = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.55, 0.45), matDarkMetal);
+  wrist.position.set(0, 3.2, 3.3);
+  armTurret.add(wrist);
+
+  const brakeBeaconMat = new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x10b981, emissiveIntensity: 0.9 });
+  const brakeBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 12), brakeBeaconMat);
+  brakeBeacon.position.set(0, 3.85, 0.72);
+  armTurret.add(brakeBeacon);
+  brakeGroup.add(armTurret);
+
   const pulseRingMat = new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.7, side: THREE.DoubleSide });
-  const pulseRing = new THREE.Mesh(new THREE.RingGeometry(1.7, 2.05, 32), pulseRingMat);
+  const pulseRing = new THREE.Mesh(new THREE.RingGeometry(2.0, 2.35, 32), pulseRingMat);
   pulseRing.rotation.x = -Math.PI / 2;
-  pulseRing.position.y = 0.14;
+  pulseRing.position.y = 0.12;
   brakeGroup.add(pulseRing);
-  const brakeLbl = makeLabelSprite("1 kHz Safety Arm (Core 0)", "SCHED_FIFO 50f", "#34d399");
-  brakeLbl.position.set(0, 7.2, 0);
-  brakeGroup.add(brakeLbl);
+  const rLbl = makeLabelSprite("1 kHz Safety Robot Arm", "Core 0 | SCHED_FIFO 50f", "#34d399");
+  rLbl.position.set(0, 5.6, 0);
+  brakeGroup.add(rLbl);
   tagBuilding(brakeGroup, "brakes");
 
-  /* 6. /dev/shmem Telemetry Spire (South-East) */
+  /* =========================================================
+   * 6. Control Room Alert Tower (/dev/shmem - Elevated Glass Room)
+   * ========================================================= */
   const shmemGroup = new THREE.Group();
-  shmemGroup.position.set(7.8, 0, -6.5);
-  const shmemBase = new THREE.Mesh(
-    new THREE.BoxGeometry(2.6, 2.2, 2.6),
-    new THREE.MeshStandardMaterial({ color: 0x4f46e5, roughness: 0.4, metalness: 0.3 })
-  );
-  shmemBase.position.y = 1.1;
-  shmemGroup.add(shmemBase);
-  const spire = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.12, 0.28, 2.8, 8),
-    new THREE.MeshStandardMaterial({ color: 0xa78bfa, emissive: 0x8b5cf6, emissiveIntensity: 0.6 })
-  );
-  spire.position.y = 3.5;
-  shmemGroup.add(spire);
-  const shmemLbl = makeLabelSprite("Control Room Alerts", "/dev/shmem -> Studio", "#a78bfa");
-  shmemLbl.position.set(0, 5.7, 0);
-  shmemGroup.add(shmemLbl);
+  shmemGroup.position.set(8.5, 0, -6.8);
+  const sBase = new THREE.Mesh(new THREE.BoxGeometry(2.8, 1.8, 2.8), matConcrete);
+  sBase.position.y = 0.9;
+  shmemGroup.add(sBase);
+  const sGlass = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.4, 3.2), matGlass);
+  sGlass.position.y = 2.5;
+  shmemGroup.add(sGlass);
+  const sRoof = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.25, 3.5), matDarkMetal);
+  sRoof.position.y = 3.32;
+  shmemGroup.add(sRoof);
+  const alertBeaconMat = new THREE.MeshStandardMaterial({ color: 0x8b5cf6, emissive: 0x8b5cf6, emissiveIntensity: 0.75 });
+  const alertBeacon = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.55, 12), alertBeaconMat);
+  alertBeacon.position.y = 3.72;
+  shmemGroup.add(alertBeacon);
+  const sLbl = makeLabelSprite("Control Room Alerts", "/dev/shmem -> Studio", "#a78bfa");
+  sLbl.position.set(0, 5.3, 0);
+  shmemGroup.add(sLbl);
   tagBuilding(shmemGroup, "shmem");
 
-  /* Animated Packets */
+  /* Animated 3D Crates / Parts (instead of plain spheres!) */
   const packets = [];
-  const packetGeo = new THREE.SphereGeometry(0.32, 12, 12);
+  const crateGeo = new THREE.BoxGeometry(0.58, 0.48, 0.58);
 
-  function spawnPacket(waypoints, colorHex, speed, onEnd) {
-    const mat = new THREE.MeshStandardMaterial({ color: colorHex, emissive: colorHex, emissiveIntensity: 0.9 });
-    const mesh = new THREE.Mesh(packetGeo, mat);
+  function spawnCrate(waypoints, colorHex, speed, onEnd) {
+    const mat = new THREE.MeshStandardMaterial({ color: colorHex, emissive: colorHex, emissiveIntensity: 0.35, roughness: 0.35 });
+    const mesh = new THREE.Mesh(crateGeo, mat);
     mesh.position.copy(waypoints[0]);
     mesh.castShadow = true;
     scene.add(mesh);
     packets.push({ mesh, waypoints, seg: 0, t: 0, speed, onEnd });
   }
 
-  /* Shockwave helper (for secpol EPERM or sensor_guard DROP) */
+  /* Shockwave rings */
   const waves = [];
   function spawnShockwave(x, y, z, colorHex) {
     const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.85, side: THREE.DoubleSide });
-    const mesh = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.85, 24), mat);
+    const mesh = new THREE.Mesh(new THREE.RingGeometry(0.45, 0.9, 24), mat);
     mesh.rotation.x = -Math.PI / 2;
     mesh.position.set(x, y, z);
     scene.add(mesh);
     waves.push({ mesh, age: 0 });
   }
 
-  /* Live Simulation State */
+  /* Live Factory State */
   const state = {
     theme: "day",
-    sensorGuardOn: true,
     sporadicOn: true,
     stressOn: false,
     linuxPanic: false,
@@ -468,16 +588,15 @@ export function initQnxCity(container, callbacks) {
     state.theme = mode === "night" ? "night" : "day";
     const t = THEMES[state.theme];
     scene.background = new THREE.Color(t.sky);
-    scene.fog = new THREE.FogExp2(t.fog, 0.014);
+    scene.fog = new THREE.FogExp2(t.fog, 0.013);
     groundMat.color.setHex(t.ground);
     slabMat.color.setHex(t.slab);
-    roadMat.color.setHex(t.road);
     ambientLight.color.setHex(t.ambient);
     ambientLight.intensity = t.ambientInt;
     sunLight.color.setHex(t.sunColor);
     sunLight.intensity = t.sunInt;
     scene.remove(gridHelper);
-    gridHelper = new THREE.GridHelper(26, 26, t.gridA, t.gridB);
+    gridHelper = new THREE.GridHelper(28, 28, t.gridA, t.gridB);
     gridHelper.position.y = 0.01;
     scene.add(gridHelper);
   }
@@ -487,15 +606,23 @@ export function initQnxCity(container, callbacks) {
     if (callbacks.onLog) { callbacks.onLog(msg, tone || "ok", state.stats); }
   }
 
-  /* Public Crisis Actions */
+  function flashAlertBeacon(colorHex) {
+    alertBeaconMat.color.setHex(colorHex);
+    alertBeaconMat.emissive.setHex(colorHex);
+    setTimeout(() => {
+      alertBeaconMat.color.setHex(0x8b5cf6);
+      alertBeaconMat.emissive.setHex(0x8b5cf6);
+    }, 900);
+  }
+
+  /* Public Factory Actions */
   function triggerSafeFrame() {
     if (state.linuxPanic) { emitLog("Linux kernel panicked! Click Restore QNX 8.0 first.", "err"); return; }
-    spawnPacket(
-      [new THREE.Vector3(-9.5, 0.5, 2.5), new THREE.Vector3(-1.5, 0.5, 6.2), new THREE.Vector3(9.2, 0.5, 2.5)],
-      0x10b981, 2.1,
+    spawnCrate(
+      [new THREE.Vector3(-8.2, 0.85, 3.0), new THREE.Vector3(-0.5, 0.85, 6.2), new THREE.Vector3(7.6, 0.85, 3.0)],
+      0x10b981, 1.9,
       () => {
         state.stats.passed += 1;
-        spawnPacket([new THREE.Vector3(-1.5, 0.8, 6.2), new THREE.Vector3(7.8, 1.4, -6.5)], 0x38bdf8, 2.8);
         emitLog("Good part (0x100, val=500): PASSED eBPF QC Gate (+6.22 us) -> Packing Bay!", "ok");
       }
     );
@@ -503,56 +630,51 @@ export function initQnxCity(container, callbacks) {
 
   function triggerUnsafeSpike() {
     if (state.linuxPanic) { emitLog("Linux kernel panicked! Click Restore QNX 8.0 first.", "err"); return; }
-    if (state.sensorGuardOn) {
-      spawnPacket(
-        [new THREE.Vector3(-9.5, 0.5, 2.5), new THREE.Vector3(-1.5, 0.7, 6.2)],
-        0xf59e0b, 2.2,
-        () => {
-          state.stats.dropped += 1;
-          spawnShockwave(-1.5, 0.2, 6.2, 0xf59e0b);
-          spawnPacket([new THREE.Vector3(-1.5, 0.9, 6.2), new THREE.Vector3(7.8, 1.4, -6.5)], 0xf59e0b, 2.8);
-          emitLog("QC ALERT! Defective part (0x900, val=9999) REJECTED at QC Gate (errno=13) -> Alert sent to Control Room!", "warn");
-        }
-      );
-    } else {
-      spawnPacket(
-        [new THREE.Vector3(-9.5, 0.5, 2.5), new THREE.Vector3(-1.5, 0.5, 6.2), new THREE.Vector3(9.2, 0.5, 2.5)],
-        0xef4444, 2.4,
-        () => {
-          spawnShockwave(9.2, 0.2, 2.5, 0xef4444);
-          emitLog("sensor_guard OFF: unsafe 0x900 spike reached /dev/priv/sensor0!", "err");
-        }
-      );
-    }
+    spawnCrate(
+      [new THREE.Vector3(-8.2, 0.85, 3.0), new THREE.Vector3(-0.5, 0.85, 6.2)],
+      0xf59e0b, 2.0,
+      () => {
+        state.stats.dropped += 1;
+        laserCurtainMat.color.setHex(0xf59e0b);
+        setTimeout(() => laserCurtainMat.color.setHex(0x10b981), 500);
+        spawnShockwave(-0.5, 0.25, 6.2, 0xf59e0b);
+        /* Kick defective crate down the orange Reject Chute! */
+        spawnCrate([new THREE.Vector3(-0.5, 0.85, 6.2), new THREE.Vector3(-0.5, 0.35, 9.6)], 0xf59e0b, 2.8);
+        /* Fire live alert beam to Control Room */
+        spawnCrate([new THREE.Vector3(-0.5, 3.6, 6.2), new THREE.Vector3(8.5, 3.6, -6.8)], 0xf59e0b, 3.0, () => flashAlertBeacon(0xf59e0b));
+        emitLog("QC ALERT! Defective part (0x900, val=9999) rejected down chute (errno=13) -> Control Room alerted!", "warn");
+      }
+    );
   }
 
   function triggerBypassAttack() {
     if (state.linuxPanic) { emitLog("Linux kernel panicked! Click Restore QNX 8.0 first.", "err"); return; }
-    spawnPacket(
-      [new THREE.Vector3(-9.5, 0.6, 2.5), new THREE.Vector3(6.2, 0.6, 2.5)],
-      0xef4444, 2.8,
+    spawnCrate(
+      [new THREE.Vector3(-8.2, 0.85, 3.0), new THREE.Vector3(6.2, 0.85, 3.0)],
+      0xef4444, 2.6,
       () => {
         state.stats.eperm += 1;
-        secpolDomeMat.color.setHex(0xef4444);
-        secpolDomeMat.opacity = 0.52;
-        setTimeout(() => { secpolDomeMat.color.setHex(0x38bdf8); secpolDomeMat.opacity = 0.24; }, 450);
-        spawnShockwave(6.3, 0.25, 2.5, 0xef4444);
-        spawnPacket([new THREE.Vector3(6.2, 0.6, 2.5), new THREE.Vector3(-8.5, 0.6, 2.5)], 0xef4444, 3.2);
-        emitLog("SECURITY ALERT (EPERM): Station tried to bypass QC Gate -> Blocked by QNX secpol Safety Fence!", "err");
+        fenceMat.color.setHex(0xef4444);
+        fenceMat.opacity = 0.95;
+        setTimeout(() => { fenceMat.color.setHex(0x38bdf8); fenceMat.opacity = 0.55; }, 550);
+        spawnShockwave(6.4, 0.25, 3.0, 0xef4444);
+        spawnCrate([new THREE.Vector3(6.2, 0.85, 3.0), new THREE.Vector3(-7.5, 0.85, 3.0)], 0xef4444, 3.2);
+        flashAlertBeacon(0xef4444);
+        emitLog("SECURITY ALERT (EPERM): Station tried to skip QC -> Blocked by QNX secpol Safety Fence!", "err");
       }
     );
   }
 
   function triggerChaosEio() {
     if (state.linuxPanic) { emitLog("Linux kernel panicked! Click Restore QNX 8.0 first.", "err"); return; }
-    spawnPacket(
-      [new THREE.Vector3(-9.5, 0.5, 2.5), new THREE.Vector3(-1.5, 0.7, 6.2)],
-      0xa855f7, 2.3,
+    spawnCrate(
+      [new THREE.Vector3(-8.2, 0.85, 3.0), new THREE.Vector3(-0.5, 0.85, 6.2)],
+      0xa855f7, 2.2,
       () => {
         state.stats.eio += 1;
-        spawnShockwave(-1.5, 0.2, 6.2, 0xa855f7);
-        spawnPacket([new THREE.Vector3(-1.5, 0.7, 6.2), new THREE.Vector3(-9.5, 0.7, 2.5)], 0xa855f7, 2.6);
-        emitLog("FAULT DRILL: chaos_fault.bpf.o injected EIO (errno=5) to test jam recovery without stopping the line!", "warn");
+        spawnShockwave(-0.5, 0.25, 6.2, 0xa855f7);
+        flashAlertBeacon(0xa855f7);
+        emitLog("FAULT DRILL: chaos_fault.bpf.o injected EIO (errno=5) to test jam recovery with zero driver edits!", "warn");
       }
     );
   }
@@ -561,9 +683,9 @@ export function initQnxCity(container, callbacks) {
     state.stressOn = !state.stressOn;
     emitLog(
       state.stressOn
-        ? "Stress flood ACTIVE on Core 1 (stress_probe 651 insns). " +
-          (state.sporadicOn ? "SCHED_SPORADIC (15ms/100ms) throttling workers to 8s - Core 0 50f Brake Loop stays green!" : "WARNING: SCHED_SPORADIC OFF!")
-        : "Stress flood stopped.",
+        ? "QC Flood ACTIVE on Core 1 (31,251 stress_probe calls). " +
+          (state.sporadicOn ? "SCHED_SPORADIC (15ms/100ms) caps QC workers at 8s - Core 0 Safety Arm stays steady!" : "WARNING: SCHED_SPORADIC OFF!")
+        : "QC Flood stopped.",
       state.stressOn && !state.sporadicOn ? "err" : "ok"
     );
     return state.stressOn;
@@ -573,8 +695,8 @@ export function initQnxCity(container, callbacks) {
     state.sporadicOn = !state.sporadicOn;
     emitLog(
       state.sporadicOn
-        ? "SCHED_SPORADIC ON (15ms/100ms) + RUNMASK Core 1 + fixed-prio 10r driver. Core 0 Brake Tower protected!"
-        : "SCHED_SPORADIC OFF: probe workers compete aggressively on CPU.",
+        ? "SCHED_SPORADIC ON (15ms/100ms) + RUNMASK Core 1 + fixed-prio 10r Packing Bay. Safety Arm protected!"
+        : "SCHED_SPORADIC OFF: heavy QC flood competes for CPU.",
       state.sporadicOn ? "ok" : "warn"
     );
     return state.sporadicOn;
@@ -583,18 +705,18 @@ export function initQnxCity(container, callbacks) {
   function toggleLinuxPanic() {
     state.linuxPanic = !state.linuxPanic;
     if (state.linuxPanic) {
-      scene.background = new THREE.Color(0x22080a);
-      scene.fog = new THREE.FogExp2(0x22080a, 0.022);
+      scene.background = new THREE.Color(0x20080a);
+      scene.fog = new THREE.FogExp2(0x20080a, 0.02);
       brakeBeaconMat.color.setHex(0xef4444);
       brakeBeaconMat.emissive.setHex(0xef4444);
       pulseRingMat.color.setHex(0xef4444);
-      emitLog("LINUX RING-0 COMPARISON: QC bug triggered KERNEL PANIC! Entire factory & Safety Arm blacked out.", "err");
+      emitLog("LINUX RING-0 COMPARISON: QC bug caused KERNEL PANIC! Factory & 1 kHz Safety Arm blacked out.", "err");
     } else {
       applyTheme(state.theme);
       brakeBeaconMat.color.setHex(0x10b981);
       brakeBeaconMat.emissive.setHex(0x10b981);
       pulseRingMat.color.setHex(0x10b981);
-      emitLog("Restored QNX OS 8.0 Factory: QC isolated in user space, 1 kHz Safety Arm running smoothly!", "ok");
+      emitLog("Restored QNX OS 8.0 Factory: QC isolated in user space, 1 kHz Safety Arm running!", "ok");
     }
     return state.linuxPanic;
   }
@@ -610,7 +732,7 @@ export function initQnxCity(container, callbacks) {
     return { index: state.actIndex, total: STORY_ACTS.length, ...act };
   }
 
-  /* Raycasting for building clicks */
+  /* Raycasting */
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
   let downPos = { x: 0, y: 0 };
@@ -628,7 +750,6 @@ export function initQnxCity(container, callbacks) {
     }
   });
 
-  /* Resize observer */
   function resize() {
     const w = container.clientWidth || window.innerWidth;
     const h = container.clientHeight || 560;
@@ -639,11 +760,11 @@ export function initQnxCity(container, callbacks) {
   window.addEventListener("resize", resize);
   resize();
 
-  /* Main animation loop */
   let lastTime = performance.now();
   let ambientTimer = 0;
   let stressTimer = 0;
   let pulsePhase = 0;
+  let armPhase = 0;
   let rafId = 0;
 
   function animate(now) {
@@ -651,10 +772,9 @@ export function initQnxCity(container, callbacks) {
     const dt = Math.min(0.05, (now - lastTime) / 1000);
     lastTime = now;
 
-    /* Smooth camera fly-to */
     if (camTargetGoal && camPosGoal) {
-      controls.target.lerp(camTargetGoal, dt * 4.2);
-      camera.position.lerp(camPosGoal, dt * 3.6);
+      controls.target.lerp(camTargetGoal, dt * 4.0);
+      camera.position.lerp(camPosGoal, dt * 3.4);
       if (camera.position.distanceTo(camPosGoal) < 0.2) {
         camTargetGoal = null;
         camPosGoal = null;
@@ -662,47 +782,46 @@ export function initQnxCity(container, callbacks) {
     }
     controls.update();
 
-    /* 1 kHz Brake Tower pulse ring */
     if (!state.linuxPanic) {
-      pulsePhase = (pulsePhase + dt * (state.stressOn && !state.sporadicOn ? 0.5 : 1.45)) % 1;
-      const s = 1 + pulsePhase * 2.2;
+      const armSpeed = state.stressOn && !state.sporadicOn ? 0.8 : 2.6;
+      armPhase += dt * armSpeed;
+      armTurret.rotation.y = Math.sin(armPhase) * 0.95;
+      pulsePhase = (pulsePhase + dt * 1.4) % 1;
+      const s = 1 + pulsePhase * 1.8;
       pulseRing.scale.set(s, s, 1);
       pulseRingMat.opacity = (1 - pulsePhase) * 0.75;
-      hallCrown.rotation.z += dt * 0.6;
+      pCrown.rotation.z += dt * 0.65;
     } else {
       pulseRingMat.opacity = 0.2;
     }
 
-    /* SCHED_SPORADIC 3D budget bar visualization */
-    const targetScaleY = state.stressOn ? (state.sporadicOn ? 0.32 : 1.15) : 0.85;
+    const targetScaleY = state.stressOn ? (state.sporadicOn ? 0.34 : 1.18) : 0.85;
     budgetBar.scale.y += (targetScaleY - budgetBar.scale.y) * dt * 4;
-    budgetBar.position.y = budgetBar.scale.y * 1.2;
+    budgetBar.position.y = budgetBar.scale.y * 1.3;
     budgetMat.color.setHex(state.stressOn ? (state.sporadicOn ? 0xf59e0b : 0xef4444) : 0x22d3ee);
 
-    /* Ambient live background packets */
     if (!state.linuxPanic) {
       ambientTimer += dt;
-      if (ambientTimer > 2.2) {
+      if (ambientTimer > 2.3) {
         ambientTimer = 0;
-        spawnPacket(
-          [new THREE.Vector3(-9.5, 0.45, 2.5), new THREE.Vector3(-1.5, 0.45, 6.2), new THREE.Vector3(9.2, 0.45, 2.5)],
-          0x10b981, 1.8
+        spawnCrate(
+          [new THREE.Vector3(-8.2, 0.85, 3.0), new THREE.Vector3(-0.5, 0.85, 6.2), new THREE.Vector3(7.6, 0.85, 3.0)],
+          0x10b981, 1.7
         );
       }
       if (state.stressOn) {
         stressTimer += dt;
-        const interval = state.sporadicOn ? 0.24 : 0.08;
+        const interval = state.sporadicOn ? 0.26 : 0.09;
         if (stressTimer > interval) {
           stressTimer = 0;
-          spawnPacket(
-            [new THREE.Vector3(-9.5, 0.45, 2.5), new THREE.Vector3(-1.5, 0.45, 6.2)],
-            state.sporadicOn ? 0xf59e0b : 0xef4444, 3.4
+          spawnCrate(
+            [new THREE.Vector3(-8.2, 0.85, 3.0), new THREE.Vector3(-0.5, 0.85, 6.2)],
+            state.sporadicOn ? 0xf59e0b : 0xef4444, 3.0
           );
         }
       }
     }
 
-    /* Advance packets */
     for (let i = packets.length - 1; i >= 0; i--) {
       const p = packets[i];
       p.t += dt * p.speed;
@@ -720,11 +839,10 @@ export function initQnxCity(container, callbacks) {
       p.mesh.position.lerpVectors(p.waypoints[p.seg], p.waypoints[p.seg + 1], p.t);
     }
 
-    /* Advance shockwaves */
     for (let i = waves.length - 1; i >= 0; i--) {
       const w = waves[i];
       w.age += dt * 2.2;
-      const sc = 1 + w.age * 4.5;
+      const sc = 1 + w.age * 4.2;
       w.mesh.scale.set(sc, sc, 1);
       w.mesh.material.opacity = Math.max(0, 0.85 * (1 - w.age));
       if (w.age >= 1) {

@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 330" role="img" aria-labelledby="t3 d3">
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="330" viewBox="0 0 860 330" role="img" aria-labelledby="t3 d3">
   <title id="t3">QNX OS 8.0 Real-Time Isolation with SCHED_SPORADIC, RUNMASK, and Fixed-Priority Channels</title>
   <desc id="d3">Two-core QNX OS 8.0 scheduling layout: Core 0 runs the 1 kHz SCHED_FIFO priority 50 control loop exclusively, while Core 1 runs qnx-bpfd probe workers bounded by SCHED_SPORADIC (15ms/100ms, throttled to priority 8s) and sensor_backend at fixed priority 10r.</desc>
   <rect width="860" height="330" fill="#fafafa" rx="8"/>
@@ -14,7 +14,7 @@
   <text x="219" y="160" text-anchor="middle" font-family="monospace" font-size="11" fill="#475569">traceprinter: CPU:00 THRUNNING pid:405522 tid:1</text>
 
   <!-- Periodic ticks bar -->
-  <text x="44" y="198" font-family="monospace" font-size="11" fill="#1e3a8a">1 ms periodic ticks (zero eBPF contention):</text>
+  <text x="44" y="198" font-family="monospace" font-size="11" fill="#1e3a8a">1 ms periodic ticks (CPU 0 isolated via RUNMASK):</text>
   <rect x="44" y="208" width="350" height="24" rx="4" fill="#dbeafe" stroke="#93c5fd"/>
   <rect x="52" y="212" width="12" height="16" fill="#1d4ed8"/>
   <rect x="102" y="212" width="12" height="16" fill="#1d4ed8"/>

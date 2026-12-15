@@ -2,8 +2,9 @@ id: qnx-userspace-ebpf
 title: Building Deterministic, Microkernel-Isolated eBPF on QNX OS 8.0
 summary: Build, verify, and deploy a microkernel-isolated userspace eBPF runtime on QNX OS 8.0 with secpol mandatory mediation, SCHED_SPORADIC isolation, and lock-free /dev/shmem telemetry.
 categories: Security, Real-Time
-tags: intermediate
+tags: advanced
 platforms: QEMU, Raspberry Pi 5
+feedback_link: https://github.com/bettersandeep/qnx-bpf/issues
 published: 2026-12-15
 status: published
 authors: Sandeep Singh
@@ -11,13 +12,14 @@ authors: Sandeep Singh
 # Building Deterministic, Microkernel-Isolated eBPF on QNX OS 8.0
 
 ## Overview
-Duration: 5
+Duration: 5:00
 
 Linux runs eBPF programs inside ring-0 kernel space because its drivers, filesystems, and network stack live in a monolithic kernel.
 On a hard real-time microkernel like QNX OS 8.0, device drivers already run as isolated user-space processes called resource managers.
 Every client reaches a driver through kernel-mediated message passing (`MsgSendv` and `MsgReceive`).
 
 In this codelab, you use that microkernel architecture to run verified `clang -target bpf` filters in user space without touching the QNX kernel.
+Unlike standalone `uBPF` ports (such as `qnx/codelabs#119`), `qnx-bpf` ships a self-contained W^X-safe C11 eBPF VM wired directly into a `secpol`-enforced QNX resource manager, `SCHED_SPORADIC` isolation, and lock-free `/dev/shmem` telemetry.
 Even if an eBPF filter or VM encounters a fault, the QNX microkernel and your 1 kHz real-time control loop keep running untouched.
 
 ![Linux Ring-0 eBPF vs QNX OS 8.0 Microkernel-Isolated Userspace eBPF](01-microkernel-ebpf-architecture.svg)
@@ -34,8 +36,8 @@ Even if an eBPF filter or VM encounters a fault, the QNX microkernel and your 1 
 <strong>Try it in your browser first:</strong> You can explore the interactive web edition of this codelab (including live Verifier and secpol sandboxes) at <a href="https://qnx-bpf.bettersandeep.com/">qnx-bpf.bettersandeep.com</a>, or inspect 4 real QNX OS 8.0 recorded captures in the <a href="https://qnx-bpf.bettersandeep.com/studio/">Live Verified Replay Studio</a>.
 </aside>
 
-## Prerequisites and Toolchain Setup
-Duration: 15
+## Prerequisites, Cross-Compile, and QNX 8.0 QEMU Boot
+Duration: 12:00
 
 ### What you need
 - **QNX Software Development Platform (SDP) 8.0** (free non-commercial license via [QNX Everywhere](https://qnx.software/en/developers/get-started/qnx-everywhere)), providing `qcc` 12.2.0, `secpolcompile`, `mkqnximage`, `tracelogger`, and `traceprinter`.
@@ -44,7 +46,8 @@ Duration: 15
 
 <aside class="negative">
 <strong>Apple Clang warning:</strong> macOS system <code>clang</code> does not include the <code>bpf</code> backend.
-Install LLVM via <code>brew install llvm</code> or build inside an Ubuntu 24.04 container with <code>clang-18</code>.
+Install LLVM via <code>brew install llvm</code> and add <code>export PATH="/opt/homebrew/opt/llvm/bin:$PATH"</code> to your shell (or build inside an Ubuntu 24.04 container with <code>clang-18</code>).
+<code>cli/qnxbpf.py</code> also checks <code>/opt/homebrew/opt/llvm/bin/clang</code> automatically.
 </aside>
 
 ### Verify your host shell
@@ -54,51 +57,67 @@ Source your QNX SDP 8.0 environment and verify every required tool:
 source ~/qnx800/qnxsdp-env.sh
 qcc -V 2>&1 | grep -E 'gcc_nto(x86_64|aarch64le)'
 clang --print-targets | grep bpf
-command -v secpolcompile mkqnximage
+command -v secpolcompile mkqnximage qemu-system-x86_64
 ```
 
 ### Clone and cross-compile for QNX OS 8.0
-Clone the repository and cross-compile all 7 C11 targets with zero warnings:
+Clone the repository and cross-compile all 7 CMake targets (5 QNX executables plus 2 static libraries: `libqnxbpf_vm.a` and `libbpfd_shm.a`) with zero warnings:
 
 ```bash
 git clone https://github.com/bettersandeep/qnx-bpf.git
 cd qnx-bpf
 
 # Target 1: QNX OS 8.0 x86_64 (QEMU)
-cmake -S . -B build-x86_64 \
+cmake -S . -B build-qnx-x86_64 \
   -DCMAKE_TOOLCHAIN_FILE=toolchain/qnx-x86_64.cmake \
   -DCMAKE_BUILD_TYPE=Release
-cmake --build build-x86_64 -j4
+cmake --build build-qnx-x86_64 -j4
 
 # Target 2: QNX OS 8.0 aarch64le (Raspberry Pi 5)
-cmake -S . -B build-aarch64le \
+cmake -S . -B build-qnx-aarch64le \
   -DCMAKE_TOOLCHAIN_FILE=toolchain/qnx-aarch64le.cmake \
   -DCMAKE_BUILD_TYPE=Release
-cmake --build build-aarch64le -j4
+cmake --build build-qnx-aarch64le -j4
 ```
 
-Verify the produced QNX binaries:
+Verify the 5 QNX `x86_64` executables:
 
 ```bash
-ls -lh build-x86_64/src/bpfd/qnx-bpfd \
-       build-x86_64/src/bpfd/qnxbpf-bridge \
-       build-x86_64/src/demo_targets/sensor_backend \
-       build-x86_64/src/demo_targets/rt_control_loop \
-       build-x86_64/tests/vm/test_qnxbpf_vm
+ls -lh build-qnx-x86_64/src/bpfd/qnx-bpfd \
+       build-qnx-x86_64/src/bpfd/qnxbpf-bridge \
+       build-qnx-x86_64/src/demo_targets/sensor_backend \
+       build-qnx-x86_64/src/demo_targets/rt_control_loop \
+       build-qnx-x86_64/tests/vm/test_qnxbpf_vm
 ```
 
-Expected output (built with `QCC 12.2.0`):
+Expected sizes (built with `QCC 12.2.0`):
 
 ```text
--rwxr-xr-x 1 root root 52K build-x86_64/src/bpfd/qnx-bpfd
--rwxr-xr-x 1 root root 43K build-x86_64/src/bpfd/qnxbpf-bridge
--rwxr-xr-x 1 root root 20K build-x86_64/src/demo_targets/sensor_backend
--rwxr-xr-x 1 root root 24K build-x86_64/src/demo_targets/rt_control_loop
--rwxr-xr-x 1 root root 63K build-x86_64/tests/vm/test_qnxbpf_vm
+52K build-qnx-x86_64/src/bpfd/qnx-bpfd
+43K build-qnx-x86_64/src/bpfd/qnxbpf-bridge
+20K build-qnx-x86_64/src/demo_targets/sensor_backend
+24K build-qnx-x86_64/src/demo_targets/rt_control_loop
+63K build-qnx-x86_64/tests/vm/test_qnxbpf_vm
+```
+
+### Boot QNX OS 8.0 QEMU and start the target stack
+Use the bundled 1-command helper script to bake all binaries into `/data/qnxbpf/` inside a QNX 8.0 QEMU image and boot with port `8765` forwarded to `127.0.0.1:8765`:
+
+```bash
+./scripts/qnx8-qemu-demo.sh
+```
+
+Inside the QNX OS 8.0 QEMU console, start all four services before running any host CLI commands:
+
+```bash
+/data/qnxbpf/sensor_backend &
+/data/qnxbpf/qnx-bpfd &
+/data/qnxbpf/rt_control_loop &
+/data/qnxbpf/qnxbpf-bridge -l 0.0.0.0 -p 8765 &
 ```
 
 ## Designing the QNX 14-Bit devctl() ABI and Bounded Verifier
-Duration: 20
+Duration: 12:00
 
 ### Respecting QNX's 14-bit `devctl()` size limit
 On QNX OS 8.0, standard `_DCMD_*` macros encode the argument size in 14 bits (maximum **16,383 bytes**).
@@ -152,7 +171,7 @@ benchmark: 100000 invocations, cycle counter at 992474822 Hz (not the CPU clock)
 ```
 
 ## Writing and Cross-Compiling a `clang -target bpf` Filter
-Duration: 15
+Duration: 10:00
 
 One compiled `.bpf.o` ELF object runs identically on both QNX `x86_64` and QNX `aarch64le` because both targets are little-endian and execute inside the same bytecode VM.
 
@@ -199,13 +218,39 @@ Use the `bpftool`-style CLI to compile, verify, and inspect the generated byteco
 ```bash
 python3 cli/qnxbpf.py compile bpf_progs/sensor_guard.bpf.c -o /tmp/sensor_guard.bpf.o
 python3 cli/qnxbpf.py verify /tmp/sensor_guard.bpf.o
-python3 cli/qnxbpf.py dump /tmp/sensor_guard.bpf.o | head -n 12
+python3 cli/qnxbpf.py dump /tmp/sensor_guard.bpf.o | head -n 8
+```
+
+Expected `verify` and `dump` output:
+
+```text
+Verdict: PASSED (36 / 1024 instructions, 0 backward jumps, helpers: 2:map_inc, 5:log_event)
+
+Program: sensor_guard (/tmp/sensor_guard.bpf.o, section .text, 36 insns)
+0000: (61) dst=r2 src=r1 off=+24 imm=0
+0001: (15) dst=r2 src=r0 off=+4 imm=8
+...
+```
+
+### Hands-on exercise: edit and hot-reload without rebooting
+Tighten `MAX_VALUE` in `bpf_progs/sensor_guard.bpf.c` from `1500` to `500`, recompile, verify, and hot-attach it to the live QNX 8.0 target:
+
+```bash
+python3 cli/qnxbpf.py compile bpf_progs/sensor_guard.bpf.c -o /tmp/sensor_guard.bpf.o
+python3 cli/qnxbpf.py verify /tmp/sensor_guard.bpf.o
+python3 cli/qnxbpf.py attach --bridge http://127.0.0.1:8765 --prog /tmp/sensor_guard.bpf.o
+```
+
+Expected `attach` output:
+
+```text
+Attached sensor_guard to /dev/sensor0 (interpreter), program ID 0
 ```
 
 Notice the single `pass:` label at the end of `sensor_guard`: keeping a single exit path prevents `clang -O2` from tail-merging two identical `PASS` blocks with a backward jump.
 
 ## Building the Mediating Resource Manager
-Duration: 25
+Duration: 14:00
 
 ### Private-path mediation architecture
 A naive proxy overlays `/dev/sensor0` with `_RESMGR_FLAG_BEFORE`, which misses clients that already hold an open file descriptor or connect directly to the driver's channel.
@@ -237,8 +282,8 @@ if (chid == -1) {
 dispatch_t *dispatch = dispatch_create_channel(chid, 0);
 ```
 
-### Measure direct vs. mediated IPC latency on QNX OS 8.0
-On QNX OS 8.0 (`x86_64` QEMU), 500 consecutive reads measure the exact mediation cost and eBPF VM delta (`evidence/qnx800-qemu-verification.txt`):
+### Reference direct vs. mediated IPC latency on QNX OS 8.0
+The table below shows recorded reference measurements from our QNX OS 8.0 (`x86_64` QEMU) verification harness (`evidence/qnx800-qemu-verification.txt`, 500 consecutive reads):
 
 | Path | Condition | Average Latency (QEMU x86_64 TCG) | Delta |
 |---|---|---:|---:|
@@ -246,7 +291,7 @@ On QNX OS 8.0 (`x86_64` QEMU), 500 consecutive reads measure the exact mediation
 | `/dev/sensor0` | Mediated (no eBPF attached) | 133.74 us/read | +69.49 us (IPC hop) |
 | `/dev/sensor0` | Mediated + `sensor_guard` (36 insns) | 139.96 us/read | **+6.22 us (eBPF VM)** |
 
-Sending one safe 8-byte write (`msg_id=0x100, value=500`) and one unsafe write (`msg_id=0x900, value=9999`) to `/dev/sensor0` with `sensor_guard` attached yields:
+In the same recorded QNX OS 8.0 run, sending one safe 8-byte write (`msg_id=0x100, value=500`) and one unsafe write (`msg_id=0x900, value=9999`) to `/dev/sensor0` with `sensor_guard` attached produced:
 
 ```text
 write safe   (msg_id=0x100 value=500): ret=8 errno=0 (No error)
@@ -254,7 +299,7 @@ write unsafe (msg_id=0x900 value=9999): ret=-1 errno=13 (Permission denied)
 ```
 
 ## Enforcing Zero Bypass with QNX 8.0 `secpol`
-Duration: 25
+Duration: 12:00
 
 Without a security policy, any root process that knows `/dev/priv/sensor0` can open it directly and bypass your eBPF filters.
 QNX OS 8.0 `secpol` enforces default-deny access control on **channel connections** inside the microkernel.
@@ -288,13 +333,13 @@ allow untrusted_client_t qnx_bpfd_t:channel connect;
 ```
 
 ### Compile and enforce live on QNX OS 8.0
-Compile the policy on your host with `secpolcompile`:
+Compile the standalone policy on your host with `secpolcompile` (produces an 880-byte policy; when combined with your system's post-boot launcher rules in `/proc/boot/secpol.bin`, the compiled image policy is 1,120 bytes):
 
 ```bash
-secpolcompile -o build-x86_64/secpol.bin secpol/qnxbpf.secpol
+secpolcompile -o build-qnx-x86_64/secpol.bin secpol/qnxbpf.secpol
 ```
 
-On the QNX OS 8.0 target, activate the policy with `secpolpush`, launch each server with `on -T`, and run the bypass test as `untrusted_client_t`:
+Place the compiled system policy at `/proc/boot/secpol.bin` in your IFS image (where `on -T` resolves type names), then activate it on the QNX OS 8.0 target with `secpolpush`, launch each server with `on -T`, and run the bypass test as `untrusted_client_t`:
 
 ```bash
 /data/qnxbpf/secpolpush /proc/boot/secpol.bin
@@ -330,12 +375,12 @@ rc=1
 ```
 
 <aside class="positive">
-<strong>Why EPERM vs. EACCES matters:</strong> <code>EACCES</code> on <code>/dev/qnx-bpf</code> comes from POSIX file permissions (mode <code>0600</code>), which root can bypass.
-<code>EPERM</code> on <code>/dev/priv/sensor0</code> comes from QNX <code>secpol</code> inside the microkernel, which blocks even root processes of the wrong type.
+<strong>Why EPERM vs. EACCES matters:</strong> <code>EACCES</code> on <code>/dev/qnx-bpf</code> comes from POSIX file permissions (mode <code>0600</code>).
+<code>EPERM</code> on <code>/dev/priv/sensor0</code> comes from QNX <code>secpol</code> inside the microkernel enforcing channel-type rules independently of file modes.
 </aside>
 
 ## Proving Real-Time Isolation with `SCHED_SPORADIC`, `RUNMASK`, and `tracelogger`
-Duration: 25
+Duration: 15:00
 
 <aside class="negative">
 <strong>QNX OS 8.0 scheduling change:</strong> QNX OS 8.0 discontinued the Adaptive Partitioning Scheduler (<code>SCHED_APS</code>).
@@ -352,6 +397,16 @@ python3 cli/qnxbpf.py compile bpf_progs/stress_probe.bpf.c -o /tmp/stress_probe.
 python3 cli/qnxbpf.py attach --bridge http://127.0.0.1:8765 --prog /tmp/stress_probe.bpf.o
 python3 cli/qnxbpf.py sporadic --bridge http://127.0.0.1:8765 --enable --budget-ms 15 --period-ms 100
 python3 cli/qnxbpf.py status --bridge http://127.0.0.1:8765
+```
+
+Expected `status` excerpt on QNX OS 8.0 (`evidence/qnx800-qemu-verification.txt`):
+
+```text
+Programs
+  ID  NAME          TARGET        MODE         INSNS  CALLS  PASS   DROP  INJECT  MAX CYCLES
+  --  ------------  ------------  -----------  -----  -----  -----  ----  ------  ----------
+  0   sensor_guard  /dev/sensor0  interpreter  36     31251  31250  1     0       4094750
+  1   stress_probe  /dev/sensor0  interpreter  651    30749  30749  0     0       1710500
 ```
 
 ### Verify kernel scheduling with `pidin` and `tracelogger`
@@ -395,12 +450,12 @@ Notice all three proofs in one capture:
 3. `sensor_backend` stays fixed at **`10r`** (`_NTO_CHF_FIXED_PRIORITY`) on **`CPU:01`**.
 
 <aside class="negative">
-<strong>Honest QEMU TCG caveat:</strong> Software-emulated QEMU TCG adds ~1.7 to 3.7 ms of host-timer jitter to a 1 ms virtual tick.
-QEMU verifies live <code>SCHED_SPORADIC</code>, <code>RUNMASK</code> core separation, <code>rt_control_loop</code> stats reset, and 31,251 live BPF calls without crashes; deploy the cross-compiled <code>aarch64le</code> binaries on bare-metal Raspberry Pi 5 hardware for sub-100 us hard-RT jitter measurements.
+<strong>Honest QEMU TCG caveat:</strong> Software-emulated QEMU TCG adds ~1.7 to 3.7 ms of host-timer jitter to a 1 ms virtual tick in both modes (recorded QEMU runs: unisolated Mode A <code>p50=1,769 us</code>, <code>probe_core=0</code>; isolated Mode B <code>p50=2,490 us</code>, <code>ticks</code> reset on switch, <code>probe_core=1</code>).
+QEMU proves functional <code>SCHED_SPORADIC</code> throttling (<code>8s</code> in <code>pidin</code>), <code>RUNMASK</code> CPU separation (<code>CPU:00</code> vs <code>CPU:01</code> in <code>tracelogger</code>), stats reset, and 31,251 live BPF calls; deploy the cross-compiled <code>aarch64le</code> binaries on bare-metal Raspberry Pi 5 hardware for sub-100 us hard-RT jitter measurements.
 </aside>
 
 ## Lock-Free `/dev/shmem` Telemetry, Studio, and Troubleshooting
-Duration: 15
+Duration: 10:00
 
 ### Lock-free seqlock shared memory (`/dev/shmem/qnxbpf_maps`)
 The real-time control loop must never block waiting on an HTTP dashboard.
@@ -453,6 +508,19 @@ Compile, probe target features, and hot-attach `chaos_fault`:
 python3 cli/qnxbpf.py feature --bridge http://127.0.0.1:8765
 python3 cli/qnxbpf.py compile bpf_progs/chaos_fault.bpf.c -o /tmp/chaos_fault.bpf.o
 python3 cli/qnxbpf.py attach --bridge http://127.0.0.1:8765 --prog /tmp/chaos_fault.bpf.o
+```
+
+Expected `feature` output:
+
+```text
+qnx-bpf runtime features (bpftool-style capability matrix):
+  max_insns:      1024
+  max_prog_bytes: 8192
+  exec_modes:     interpreter (W^X default; JIT codegen reserved)
+  helpers:        1:clock_cycles, 2:map_inc, 3:map_update, 4:map_lookup, 5:log_event, 6:get_pid
+  isolation:      QNX secpol mandatory mediation + SCHED_SPORADIC + RUNMASK
+  target_os:      QNX OS 8.0
+  target_arch:    x86_64
 ```
 
 ### Troubleshooting: 3 Real Errors and How to Fix Them

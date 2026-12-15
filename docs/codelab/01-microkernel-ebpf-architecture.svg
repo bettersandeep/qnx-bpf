@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 360" role="img" aria-labelledby="t1 d1">
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="360" viewBox="0 0 860 360" role="img" aria-labelledby="t1 d1">
   <title id="t1">Linux Ring-0 eBPF vs QNX OS 8.0 Microkernel-Isolated Userspace eBPF</title>
   <desc id="d1">Side-by-side comparison showing Linux running eBPF inside ring-0 kernel space versus QNX OS 8.0 isolating qnx-bpfd and sensor_backend in separate user-space address spaces mediated by procnto.</desc>
   <defs>

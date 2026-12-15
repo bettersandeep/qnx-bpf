@@ -1439,11 +1439,12 @@ const PRESETS = [
   {
     label: "Chaos Fault",
     name: "chaos_fault",
-    purpose: "Return EIO for one request in 100, to test client recovery.",
+    purpose: "Return EIO for every 5th write or devctl, to test client recovery.",
     body: [
-      "    uint64_t seen = qnxbpf_map_lookup(32);",
-      "    qnxbpf_map_inc(32, 1);",
-      "    if (seen % 100 != 99)",
+      "    if (ctx->op != QNXBPF_OP_WRITE && ctx->op != QNXBPF_OP_DEVCTL)",
+      "        return QNXBPF_ACTION_PASS;",
+      "    uint64_t count = qnxbpf_map_inc(2, 1);",
+      "    if (count % 5 != 0)",
       "        return QNXBPF_ACTION_PASS;",
       "    ctx->inject_errno = 5; /* EIO */",
       "    return QNXBPF_ACTION_INJECT_ERR;",
@@ -1748,16 +1749,16 @@ const REPLAY_SCENES = [
     },
   },
   {
-    label: "2. chaos_fault Zero-Reboot EIO Injection (fault every 5th write/devctl without driver rebuild)",
+    label: "2. chaos_fault Zero-Reboot EIO Injection (fault every 5th write/devctl; QEMU TCG RT baseline)",
     state: {
-      target: { os: "QNX OS 8.0", arch: "x86_64" }, version: 1, cycles_per_sec: 992474822,
+      target: { os: "QNX OS 8.0", arch: "x86_64" }, version: 1, cycles_per_sec: 995487087,
       active_prog_count: 1, secpol_eperm_count: 0,
       map_values: [501, 1, 25, ...new Array(61).fill(0)],
       progs: [{ active: 1, prog_id: 0, exec_mode: 0, insn_count: 24, name: "chaos_fault", target_path: "/dev/sensor0", invocations: 25, passes: 20, drops: 0, modifications: 0, injected_errors: 5, total_cycles: 112500, max_cycles: 18400 }],
-      rt: { sporadic_enabled: 1, stress_probe_active: 0, control_core: 0, probe_core: 1, ticks_total: 1000, deadline_misses: 0, p50_jitter_ns: 409599, p99_jitter_ns: 920000, max_jitter_ns: 980000, hist_buckets: [0,0,0,4,12,80,320,410,174,0,0,0,0,0,0,0] },
+      rt: { sporadic_enabled: 1, stress_probe_active: 0, control_core: 0, probe_core: 1, ticks_total: 3500, deadline_misses: 3486, p50_jitter_ns: 409599, p99_jitter_ns: 3276799, max_jitter_ns: 5788272, hist_buckets: [0,1,0,3,6,3,1,1,5,2428,299,175,576,2,0,0] },
       events: [
-        { seq: 4, timestamp_cycles: 21100000000, client_pid: 581654, action: 0, prog_id: 0, err_code: 0, summary: "program attached: chaos_fault -> /dev/sensor0" },
-        { seq: 5, timestamp_cycles: 21400000000, client_pid: 601204, action: 3, prog_id: 0, err_code: 5, summary: "chaos_fault injected EIO (errno=5) on 5th write" },
+        { seq: 4, timestamp_cycles: 21100000000, client_pid: 581654, action: 0, prog_id: 0, err_code: 0, summary: "program attached: chaos_fault (24 insns) -> /dev/sensor0" },
+        { seq: 5, timestamp_cycles: 21400000000, client_pid: 601204, action: 3, prog_id: 0, err_code: 5, summary: "chaos_fault injected EIO (errno=5) on every 5th write" },
       ],
     },
   },
@@ -1768,7 +1769,7 @@ const REPLAY_SCENES = [
       active_prog_count: 1, secpol_eperm_count: 2,
       map_values: [502, 1, ...new Array(62).fill(0)],
       progs: [{ active: 1, prog_id: 0, exec_mode: 0, insn_count: 36, name: "sensor_guard", target_path: "/dev/sensor0", invocations: 503, passes: 502, drops: 1, modifications: 0, injected_errors: 0, total_cycles: 3109000, max_cycles: 4094750 }],
-      rt: { sporadic_enabled: 1, stress_probe_active: 0, control_core: 0, probe_core: 1, ticks_total: 3500, deadline_misses: 0, p50_jitter_ns: 409599, p99_jitter_ns: 890000, max_jitter_ns: 950000, hist_buckets: [0,1,0,3,6,3,1,1,3485,0,0,0,0,0,0,0] },
+      rt: { sporadic_enabled: 1, stress_probe_active: 0, control_core: 0, probe_core: 1, ticks_total: 3500, deadline_misses: 3486, p50_jitter_ns: 409599, p99_jitter_ns: 3276799, max_jitter_ns: 5788272, hist_buckets: [0,1,0,3,6,3,1,1,5,2428,299,175,576,2,0,0] },
       events: [
         { seq: 6, timestamp_cycles: 24100000000, client_pid: 413712, action: 99, prog_id: 0, err_code: 1, summary: "secpolpush active: untrusted_client_t -> /dev/priv/sensor0 EPERM" },
         { seq: 7, timestamp_cycles: 24200000000, client_pid: 413712, action: 0, prog_id: 0, err_code: 0, summary: "untrusted_client_t dd if=/dev/sensor0 -> 16 bytes copied" },

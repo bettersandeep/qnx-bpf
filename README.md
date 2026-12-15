@@ -229,7 +229,7 @@ Full verbatim QNX OS 8.0 console logs are committed in [evidence/qnx800-qemu-ver
 
 | Program | Object Size | Instructions | Backward Jumps | Verifier Verdict |
 |---|---:|---:|---:|---|
-| `sensor_guard.bpf.o` | 1,008 B | 37 / 1,024 | 0 | **PASSED** |
+| `sensor_guard.bpf.o` | 944 B | 36 / 1,024 | 0 | **PASSED** |
 | `latency_hist.bpf.o` | 1,176 B | 45 / 1,024 | 0 | **PASSED** |
 | `chaos_fault.bpf.o` | 752 B | 24 / 1,024 | 0 | **PASSED** |
 | `stress_probe.bpf.o` | 5,736 B | 651 / 1,024 | 0 | **PASSED** |

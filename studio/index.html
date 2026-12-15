@@ -7,19 +7,20 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230e7490'/%3E%3Cpath d='M9 10h14v12H9z' fill='none' stroke='white' stroke-width='3'/%3E%3C/svg%3E">
 <style>
 :root {
-  color-scheme: dark;
-  --page: #090d13;
-  --panel: #10161f;
-  --raised: #172130;
-  --line: #233044;
-  --line-strong: #3a4b63;
-  --ink: #eef3f9;
-  --ink-2: #a3b3c6;
-  --cyan: #22d3ee;
-  --emerald: #34d399;
-  --amber: #fbbf24;
-  --rose: #fb7185;
-  --violet: #b197fc;
+  color-scheme: light;
+  --page: #f6f5f1;
+  --panel: #ffffff;
+  --raised: #f0eee8;
+  --line: #d6d3cb;
+  --line-strong: #b8b3a8;
+  --ink: #18181b;
+  --ink-2: #52525b;
+  --cyan: #1d4ed8;
+  --emerald: #0f766e;
+  --amber: #b45309;
+  --rose: #b91c1c;
+  --violet: #6d28d9;
+  --serif: Georgia, "Iowan Old Style", "Times New Roman", serif;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
@@ -27,14 +28,12 @@
 [hidden] { display: none !important; }
 body {
   margin: 0;
-  /* A fixed height keeps the event log scrolling inside its panel. */
-  height: 100vh;
-  min-height: 1010px;
+  min-height: 100vh;
   display: flex;
   flex-direction: column;
   background: var(--page);
   color: var(--ink);
-  font: 14px/1.4 var(--sans);
+  font: 14px/1.45 var(--sans);
 }
 button, input, select, textarea { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
@@ -43,72 +42,143 @@ button, input, select, textarea { font: inherit; color: inherit; }
 header {
   display: flex;
   align-items: center;
-  gap: 24px;
-  min-height: 64px;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  min-height: 54px;
   padding: 8px 20px;
   background: var(--panel);
   border-bottom: 1px solid var(--line);
 }
-.brand { display: flex; align-items: center; gap: 12px; }
-h1 { margin: 0; font-size: 19px; font-weight: 650; letter-spacing: -.01em; white-space: nowrap; }
+.brand { display: flex; align-items: baseline; gap: 12px; }
+.brand-link {
+  color: var(--ink-2);
+  text-decoration: none;
+  font: 500 13px/1 var(--mono);
+}
+.brand-link:hover { color: var(--ink); text-decoration: underline; }
+h1 {
+  margin: 0;
+  font: 400 20px/1.1 var(--serif);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
 .mode {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  height: 34px;
-  padding: 0 14px;
-  border: 1px solid;
-  border-radius: 6px;
-  font-weight: 700;
-  letter-spacing: .03em;
+  gap: 7px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  font: 600 11px/1 var(--mono);
+  letter-spacing: .04em;
   white-space: nowrap;
 }
-.mode::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
-.mode.demo { color: var(--amber); background: #fbbf2418; }
-.mode.live { color: var(--emerald); background: #34d39918; }
+.mode::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.mode.demo { color: var(--amber); background: #fef3c7; border-color: #d97706; }
+.mode.live { color: var(--emerald); background: #f0fdfa; border-color: #0f766e; }
 .fact { display: flex; flex-direction: column; white-space: nowrap; }
-.fact span { color: var(--ink-2); font-size: 12px; }
-.fact strong { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
-#bridgeForm { display: flex; align-items: center; gap: 8px; margin-left: auto; }
-#bridgeForm label { color: var(--ink-2); font-size: 13px; }
-#bridgeInput { width: 250px; }
-input, select, textarea {
-  background: var(--page);
-  border: 1px solid var(--line-strong);
-  border-radius: 6px;
-  padding: 0 10px;
+.fact span { color: var(--ink-2); font-size: 11px; }
+.fact strong { font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.header-nav {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-left: auto;
+  flex-wrap: wrap;
 }
-input, select, .button { height: 34px; }
-.button {
-  padding: 0 14px;
+.nav-link {
+  color: var(--ink-2);
+  text-decoration: none;
+  font: 500 13px/1 var(--sans);
+  white-space: nowrap;
+}
+.nav-link:hover { color: var(--ink); text-decoration: underline; }
+#bridgeForm { display: flex; align-items: center; gap: 6px; }
+#bridgeForm label { color: var(--ink-2); font-size: 12px; }
+#bridgeInput { width: 210px; height: 28px; font-size: 12.5px; }
+input, select, textarea {
+  background: var(--panel);
   border: 1px solid var(--line-strong);
-  border-radius: 6px;
-  background: var(--raised);
-  font-weight: 600;
+  border-radius: 4px;
+  padding: 0 8px;
+}
+input, select, .button { height: 32px; }
+.button {
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--ink);
+  font: 500 13px/1 var(--sans);
   white-space: nowrap;
   cursor: pointer;
 }
-.button:hover:not(:disabled) { border-color: var(--ink-2); }
-.button:disabled { color: var(--ink-2); cursor: not-allowed; opacity: .75; }
-.button.small { height: 28px; padding: 0 10px; font-size: 13px; }
-.button.danger { color: var(--rose); }
+.button:hover:not(:disabled) { background: var(--raised); border-color: var(--ink); }
+.button:disabled { color: var(--ink-2); cursor: not-allowed; opacity: .65; }
+.button.small { height: 28px; padding: 0 10px; font-size: 12.5px; }
+.button.danger { color: var(--rose); border-color: #fca5a5; }
+.button.danger:hover:not(:disabled) { background: #fef2f2; border-color: var(--rose); }
 
 #notice {
-  padding: 5px 20px;
-  background: #fbbf2414;
-  border-bottom: 1px solid #fbbf2440;
-  color: #fcd974;
-  font-size: 13px;
+  padding: 6px 20px;
+  background: var(--raised);
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  font: 12.5px/1.4 var(--mono);
+}
+
+#replayBar {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 8px 20px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+}
+#replayBar .replay-label {
+  color: var(--ink-2);
+  font: 600 11.5px/1 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-right: 4px;
+}
+.seg-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--page);
+}
+.seg-tabs .button {
+  border: 0;
+  border-right: 1px solid var(--line);
+  border-radius: 0;
+  height: 28px;
+  padding: 0 11px;
+  font-size: 12px;
+  background: transparent;
+}
+.seg-tabs .button:last-child { border-right: 0; }
+.seg-tabs .button:hover { background: var(--raised); }
+.seg-tabs .button[aria-pressed="true"] {
+  background: var(--ink);
+  color: #ffffff;
 }
 
 main {
-  flex: 1 1 0;
-  min-height: 0;
+  flex: 1 0 auto;
   display: grid;
   grid-template-columns: repeat(24, minmax(0, 1fr));
-  grid-template-rows: minmax(400px, 1fr) minmax(212px, auto) minmax(230px, 1fr);
+  grid-template-rows: minmax(390px, auto) minmax(240px, auto) auto;
   gap: 12px;
-  padding: 12px 20px 16px;
+  padding: 14px 20px 20px;
+  max-width: 1680px;
+  width: 100%;
+  margin: 0 auto;
 }
 .panel {
   display: flex;
@@ -117,69 +187,97 @@ main {
   min-height: 0;
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 4px;
   overflow: hidden;
 }
 #topologyPanel { grid-area: 1 / 1 / 2 / 13; }
 #realtimePanel { grid-area: 1 / 13 / 2 / 25; }
-#programsPanel { grid-area: 2 / 1 / 3 / 15; }
-#eventsPanel { grid-area: 3 / 1 / 4 / 15; }
-#composerPanel { grid-area: 2 / 15 / 4 / 25; }
+#programsPanel { grid-area: 2 / 1 / 3 / 14; }
+#eventsPanel { grid-area: 2 / 14 / 3 / 25; }
+#composerPanel { grid-area: 3 / 1 / 4 / 25; }
 .panel-head {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 44px;
+  min-height: 40px;
   padding: 6px 14px;
   border-bottom: 1px solid var(--line);
+  background: var(--panel);
 }
-h2 { margin: 0 auto 0 0; font-size: 15px; font-weight: 650; }
-.aside { color: var(--ink-2); font-size: 13px; font-variant-numeric: tabular-nums; }
+h2 { margin: 0 auto 0 0; font: 400 16px/1.2 var(--serif); color: var(--ink); }
+.aside { color: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+#composerDetails > summary.panel-head {
+  list-style: none;
+  cursor: pointer;
+  border-bottom: 0;
+}
+#composerDetails[open] > summary.panel-head {
+  border-bottom: 1px solid var(--line);
+}
+#composerDetails > summary.panel-head::-webkit-details-marker { display: none; }
+#composerDetails > summary.panel-head::before {
+  content: "+";
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  font: 600 13px/1 var(--mono);
+  color: var(--ink-2);
+  flex-shrink: 0;
+}
+#composerDetails[open] > summary.panel-head::before { content: "-"; }
 
 #topology { flex: 1; min-height: 0; width: 100%; padding: 4px 8px; }
 #topology text { fill: var(--ink); font: 13px var(--sans); }
-#topology .name { font: 600 16px var(--mono); }
-#topology .sub { fill: var(--ink-2); font-size: 14px; }
-#topology .code { font: 13px var(--mono); }
+#topology .name { font: 600 15px var(--mono); fill: var(--ink); }
+#topology .sub { fill: var(--ink-2); font-size: 13px; }
+#topology .code { font: 12.5px var(--mono); fill: var(--ink); }
 #topology .strong { font-weight: 650; }
 .node { cursor: pointer; outline: none; }
-.node .box { fill: var(--raised); stroke: var(--line-strong); stroke-width: 1.5; }
-.node:hover .box, .node.selected .box { stroke: var(--ink-2); }
-.node:focus-visible .box { stroke: var(--cyan); stroke-width: 3; }
-#nodeDaemon .box { stroke: var(--cyan); }
-#nodeDaemon.hit .box { stroke: var(--amber); stroke-width: 3; }
+.node .box { fill: var(--page); stroke: var(--line-strong); stroke-width: 1.5; }
+.node:hover .box, .node.selected .box { stroke: var(--ink); }
+.node:focus-visible .box { stroke: var(--cyan); stroke-width: 2.5; }
+#nodeDaemon .box { fill: #ffffff; stroke: var(--emerald); stroke-width: 1.8; }
+#nodeDaemon.hit .box { stroke: var(--amber); stroke-width: 2.5; }
+#daemonCounts { fill: var(--emerald); }
 .route { fill: none; stroke-width: 2; }
 #barrier rect { fill: var(--rose); }
-#barrier.hit rect { fill: #fff; }
+#barrier.hit rect { fill: #18181b; }
 #epermLabel { opacity: 0; transition: opacity .35s; }
 #epermLabel.shown { opacity: 1; transition: none; }
+#epermLabel text { fill: #ffffff; }
 .topology-foot {
   display: flex;
   align-items: center;
-  gap: 16px;
-  min-height: 40px;
+  gap: 14px;
+  min-height: 36px;
   padding: 6px 14px;
   border-top: 1px solid var(--line);
-  font-size: 13px;
+  background: var(--page);
+  font-size: 12px;
 }
 #nodeDetail { margin-right: auto; color: var(--ink-2); }
 .key { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.key i { width: 9px; height: 9px; border-radius: 50%; }
+.key i { width: 8px; height: 8px; border-radius: 50%; }
 
-.controls { display: flex; align-items: center; gap: 24px; padding: 10px 14px 0; }
+.controls { display: flex; align-items: center; gap: 20px; padding: 8px 14px 0; flex-wrap: wrap; }
 .switch {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   padding: 2px;
   border: 0;
   background: none;
-  font-weight: 600;
+  font: 500 13px/1 var(--sans);
   cursor: pointer;
 }
 .switch:disabled { opacity: .55; cursor: wait; }
-.switch i { width: 38px; height: 22px; padding: 3px; border-radius: 11px; background: var(--line-strong); }
+.switch i { width: 36px; height: 20px; padding: 2px; border-radius: 10px; background: var(--line-strong); }
 .switch i::after {
   content: "";
   display: block;
@@ -189,58 +287,59 @@ h2 { margin: 0 auto 0 0; font-size: 15px; font-weight: 650; }
   background: #fff;
   transition: transform .15s;
 }
-.switch[aria-checked="true"] i { background: #059669; }
-#stressSwitch[aria-checked="true"] i { background: #e11d48; }
+.switch[aria-checked="true"] i { background: var(--emerald); }
+#stressSwitch[aria-checked="true"] i { background: var(--rose); }
 .switch[aria-checked="true"] i::after { transform: translateX(16px); }
-.switch b { display: inline-block; width: 28px; text-align: left; }
-#controlStatus { margin-left: auto; font-size: 13px; color: var(--ink-2); text-align: right; }
+.switch b { display: inline-block; width: 28px; text-align: left; font-family: var(--mono); font-size: 12px; }
+#controlStatus { margin-left: auto; font-size: 12px; color: var(--ink-2); text-align: right; }
 #controlStatus.error, #composerStatus.error { color: var(--rose); }
 
-.metrics { display: grid; grid-template-columns: repeat(5, 1fr); padding: 10px 14px 6px; }
-.metric span { display: flex; align-items: center; gap: 7px; color: var(--ink-2); font-size: 13px; }
-.metric span i { width: 14px; height: 3px; border-radius: 2px; }
-.metric strong { font-size: 25px; line-height: 1.25; font-weight: 600; font-variant-numeric: tabular-nums; }
-.metric small { margin-left: 4px; color: var(--ink-2); font-size: 13px; }
-.charts { flex: 1; display: grid; grid-template-columns: 3fr 2fr; gap: 12px; min-height: 200px; padding: 0 14px 10px; }
+.metrics { display: grid; grid-template-columns: repeat(5, 1fr); padding: 10px 14px 6px; gap: 8px; }
+.metric span { display: flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: 12px; }
+.metric span i { width: 12px; height: 3px; border-radius: 1px; }
+.metric strong { font: 600 22px/1.25 var(--mono); font-variant-numeric: tabular-nums; color: var(--ink); }
+.metric small { margin-left: 3px; color: var(--ink-2); font-size: 12px; }
+.charts { flex: 1; display: grid; grid-template-columns: 3fr 2fr; gap: 12px; min-height: 200px; padding: 0 14px 12px; }
 figure { display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: 0; }
-figcaption { color: var(--ink-2); font-size: 13px; }
-.canvas-box { position: relative; flex: 1; min-height: 0; }
+figcaption { color: var(--ink-2); font-size: 12px; margin-bottom: 4px; }
+.canvas-box { position: relative; flex: 1; min-height: 180px; }
 canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 #tooltip {
   position: fixed;
   z-index: 5;
-  padding: 7px 10px;
+  padding: 6px 9px;
   border: 1px solid var(--line-strong);
-  border-radius: 6px;
-  background: #1b2636;
-  font-size: 13px;
+  border-radius: 4px;
+  background: #ffffff;
+  color: var(--ink);
+  font: 12px/1.4 var(--mono);
   font-variant-numeric: tabular-nums;
   white-space: pre;
   pointer-events: none;
 }
 
-.table-scroll { flex: 1; min-height: 0; max-height: 186px; overflow: auto; }
+.table-scroll { flex: 1; min-height: 0; max-height: 210px; overflow: auto; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-th, td { padding: 5px 8px; text-align: right; white-space: nowrap; }
+th, td { padding: 6px 8px; text-align: right; white-space: nowrap; }
 th:first-child, td:first-child { padding-left: 14px; }
 th:last-child, td:last-child { padding-right: 14px; }
-th { position: sticky; top: 0; background: var(--panel); color: var(--ink-2); font-size: 12px; font-weight: 500; }
-td { border-top: 1px solid var(--line); font-size: 13px; }
+th { position: sticky; top: 0; background: var(--page); color: var(--ink-2); font: 600 11.5px/1.2 var(--mono); border-bottom: 1px solid var(--line); }
+td { border-top: 1px solid var(--line); font: 12.5px/1.35 var(--mono); }
 .left { text-align: left; }
 tr.inactive td { color: var(--ink-2); }
 .badge {
   display: inline-block;
-  padding: 1px 7px;
+  padding: 1px 6px;
   border: 1px solid;
-  border-radius: 4px;
-  font: 600 12px/17px var(--mono);
+  border-radius: 3px;
+  font: 600 11px/16px var(--mono);
   white-space: nowrap;
 }
-.PASS, .interpreter { color: var(--emerald); background: #34d39914; }
-.DROP, .jit { color: var(--amber); background: #fbbf2414; }
-.INJECT_ERR { color: var(--violet); background: #b197fc18; }
-.MODIFY { color: var(--cyan); background: #22d3ee14; }
-.SECPOL_EPERM { color: #fff; background: #be123c; border-color: #be123c; }
+.PASS, .interpreter { color: var(--emerald); background: #f0fdfa; border-color: #99f6e4; }
+.DROP, .jit { color: var(--amber); background: #fffbeb; border-color: #fcd34d; }
+.INJECT_ERR { color: var(--violet); background: #f5f3ff; border-color: #ddd6fe; }
+.MODIFY { color: var(--cyan); background: #eff6ff; border-color: #bfdbfe; }
+.SECPOL_EPERM { color: #ffffff; background: var(--rose); border-color: var(--rose); }
 .maps {
   display: flex;
   align-items: center;
@@ -248,15 +347,16 @@ tr.inactive td { color: var(--ink-2); }
   height: 36px;
   padding: 0 14px;
   border-top: 1px solid var(--line);
-  font-size: 13px;
+  background: var(--page);
+  font-size: 12px;
   overflow: auto hidden;
   white-space: nowrap;
 }
 .maps b { font-weight: 600; font-variant-numeric: tabular-nums; }
 
-#eventLog { flex: 1; min-height: 0; overflow: auto; padding: 6px 0; font: 13px/24px var(--mono); }
-.event { display: grid; grid-template-columns: 96px 76px 126px 120px 84px minmax(220px, 1fr); gap: 10px; padding: 0 14px; white-space: nowrap; }
-.event:hover { background: var(--raised); }
+#eventLog { flex: 1; min-height: 180px; max-height: 246px; overflow: auto; padding: 6px 0; font: 12px/22px var(--mono); }
+.event { display: grid; grid-template-columns: 78px 66px 104px 96px 68px minmax(180px, 1fr); gap: 8px; padding: 0 14px; white-space: nowrap; }
+.event:hover { background: var(--page); }
 .event > span:nth-child(-n+2), .event > span:nth-child(5) { color: var(--ink-2); }
 .event > span:last-child { overflow: hidden; text-overflow: ellipsis; }
 
@@ -293,8 +393,8 @@ tr.inactive td { color: var(--ink-2); }
 }
 /* The extra padding lets the highlight scroll as far as a textarea that has scrollbars. */
 .editor pre { padding: 10px 48px 48px 12px; overflow: hidden; pointer-events: none; }
-.editor textarea { background: transparent; color: transparent; caret-color: #fff; resize: none; outline: none; }
-.tok-comment { color: #8798ad; }
+.editor textarea { background: transparent; color: transparent; caret-color: var(--ink); resize: none; outline: none; }
+.tok-comment { color: #64748b; }
 .tok-string { color: var(--amber); }
 .tok-keyword { color: var(--violet); }
 .tok-abi { color: var(--cyan); }
@@ -304,9 +404,9 @@ tr.inactive td { color: var(--ink-2); }
 #checks .warn { color: var(--amber); }
 .attach-row { display: flex; align-items: center; gap: 12px; }
 .attach-row label { display: flex; align-items: center; gap: 8px; }
-#reviewed { width: 18px; height: 18px; margin: 0; accent-color: #059669; }
+#reviewed { width: 16px; height: 16px; margin: 0; accent-color: var(--emerald); }
 #attachButton { margin-left: auto; }
-#attachButton:not(:disabled) { background: #047857; border-color: var(--emerald); color: #fff; }
+#attachButton:not(:disabled) { background: var(--emerald); border-color: var(--emerald); color: #fff; }
 #attachButton:disabled { border-color: var(--amber); color: var(--amber); }
 #composerStatus { min-height: 19px; font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
 
@@ -337,30 +437,34 @@ tr.inactive td { color: var(--ink-2); }
 <body>
 <header>
   <div class="brand">
-    <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
-      <rect x="1" y="1" width="28" height="28" rx="6" fill="#0e7490"/>
-      <path d="M8 9h14v12H8zM4 13h4M4 17h4M22 13h4M22 17h4" fill="none" stroke="#fff" stroke-width="2"/>
-    </svg>
+    <a class="brand-link" href="https://bettersandeep.com/">bettersandeep.com</a>
     <h1>QNX-BPF Studio</h1>
   </div>
   <div id="modeBadge" class="mode demo" role="status">DEMO PREVIEW MODE</div>
   <div class="fact"><span id="targetLabel">Supported targets</span><strong id="targetInfo">QNX OS 8.0 aarch64le / x86_64</strong></div>
   <div class="fact"><span>Active probes</span><strong id="probeCount">-</strong></div>
-  <form id="bridgeForm">
-    <label for="bridgeInput">Bridge</label>
-    <input id="bridgeInput" class="mono" type="url" placeholder="http://localhost:8765" spellcheck="false" autocomplete="off">
-    <button class="button" type="submit">Connect</button>
-  </form>
+  <nav class="header-nav" aria-label="Studio navigation">
+    <a class="nav-link" href="https://qnx-bpf.bettersandeep.com/">3D Factory</a>
+    <a class="nav-link" href="https://qnx-bpf.bettersandeep.com/#text">Text Codelab (10 Steps)</a>
+    <a class="nav-link" href="https://github.com/bettersandeep/qnx-bpf">GitHub</a>
+    <button id="bridgeToggle" class="button small" type="button" aria-expanded="false">Connect Local Bridge</button>
+    <form id="bridgeForm" hidden>
+      <label for="bridgeInput">Bridge</label>
+      <input id="bridgeInput" class="mono" type="url" placeholder="http://localhost:8765" spellcheck="false" autocomplete="off">
+      <button class="button small" type="submit">Connect</button>
+    </form>
+  </nav>
 </header>
 <div id="notice"></div>
-<div id="replayBar" hidden style="display:none;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 18px;background:#0e2230;border-bottom:1px solid var(--line);font-size:13px">
-  <strong style="color:var(--cyan);margin-right:4px">Verified QNX 8.0 Capture (QEMU x86_64):</strong>
-  <button class="button small" type="button" data-replay="0">1. sensor_guard Drop</button>
-  <button class="button small" type="button" data-replay="1">2. chaos_fault EIO</button>
-  <button class="button small" type="button" data-replay="2">3. secpol Kernel EPERM</button>
-  <button class="button small" type="button" data-replay="3">4. SCHED_SPORADIC + 31k Calls</button>
-  <button class="button small" type="button" data-replay="4">5. Live Kernel Trace &amp; .kev Flight Recorder</button>
-  <a href="https://qnx-bpf.bettersandeep.com/" style="margin-left:auto;color:var(--cyan);font-size:12px">Open 10-Step Codelab -&gt;</a>
+<div id="replayBar" hidden>
+  <span class="replay-label">QNX 8.0 Captures</span>
+  <div class="seg-tabs" role="group" aria-label="Verified QNX 8.0 replay scenes">
+    <button class="button small" type="button" data-replay="4">5. Live Kernel Trace &amp; .kev</button>
+    <button class="button small" type="button" data-replay="0">1. sensor_guard Drop</button>
+    <button class="button small" type="button" data-replay="1">2. chaos_fault EIO</button>
+    <button class="button small" type="button" data-replay="2">3. secpol Kernel EPERM</button>
+    <button class="button small" type="button" data-replay="3">4. SCHED_SPORADIC + 31k Calls</button>
+  </div>
 </div>
 
 <main>
@@ -372,7 +476,7 @@ tr.inactive td { color: var(--ink-2); }
     </div>
     <svg id="topology" viewBox="0 16 920 326" role="group" aria-label="Client requests reach the sensor driver only through qnx-bpfd. Direct access fails with EPERM.">
       <path d="M120 246V296M470 264V296M805 246V296" stroke="var(--line-strong)" stroke-dasharray="3 4"/>
-      <rect x="20" y="296" width="880" height="44" rx="6" fill="#0c121a" stroke="var(--line)"/>
+      <rect x="20" y="296" width="880" height="44" rx="4" fill="#f0eee8" stroke="var(--line-strong)"/>
       <text x="460" y="323" text-anchor="middle"><tspan font-weight="600">QNX OS 8.0 microkernel</tspan><tspan class="sub" dx="14">MsgSend / MsgReceive / MsgReply, with secpol checks on each connect</tspan></text>
 
       <path id="directRoute" class="route" stroke="var(--rose)" d="M120 150V92Q120 72 140 72H640"/>
@@ -388,7 +492,7 @@ tr.inactive td { color: var(--ink-2); }
         <text class="strong" x="646" y="32" text-anchor="middle">secpol</text>
       </g>
       <g id="epermLabel">
-        <rect x="536" y="84" width="92" height="30" rx="5" fill="#be123c"/>
+        <rect x="536" y="84" width="92" height="30" rx="4" fill="#b91c1c"/>
         <text class="strong" x="582" y="104" text-anchor="middle">EPERM</text>
       </g>
 
@@ -401,7 +505,7 @@ tr.inactive td { color: var(--ink-2); }
         <rect class="box" x="350" y="132" width="240" height="132" rx="8"/>
         <text class="name" x="470" y="161" text-anchor="middle">/dev/sensor0</text>
         <text class="sub" x="470" y="181" text-anchor="middle">Mediated by qnx_bpfd_t</text>
-        <rect x="366" y="192" width="208" height="28" rx="5" fill="#0e3a47"/>
+        <rect x="366" y="192" width="208" height="28" rx="4" fill="#f0fdfa" stroke="#0f766e"/>
         <text id="daemonCounts" class="strong" x="470" y="211" text-anchor="middle">eBPF VM</text>
         <text class="sub" x="470" y="245" text-anchor="middle">Control: <tspan class="code">/dev/qnx-bpf</tspan></text>
       </g>
@@ -475,14 +579,16 @@ tr.inactive td { color: var(--ink-2); }
   </section>
 
   <section id="composerPanel" class="panel" aria-labelledby="composerTitle">
-    <div class="panel-head">
-      <h2 id="composerTitle">Human-reviewed probe composer</h2>
-      <label class="aside" for="execMode">Mode</label>
-      <select id="execMode" style="height:28px">
-        <option value="0">W^X Interpreter</option>
-      </select>
-    </div>
-    <div class="composer">
+    <details id="composerDetails">
+      <summary class="panel-head">
+        <h2 id="composerTitle">Human-reviewed probe composer</h2>
+        <span class="aside">Draft, verify, and attach eBPF C filters (expand for local target)</span>
+        <label class="aside" for="execMode">Mode</label>
+        <select id="execMode" style="height:26px">
+          <option value="0">W^X Interpreter</option>
+        </select>
+      </summary>
+      <div class="composer">
       <div class="presets" id="presets" role="group" aria-label="Probe presets"></div>
       <div class="draft-row">
         <textarea id="draftInput" aria-label="Describe a probe" placeholder="Describe a probe, for example: Inject EIO on every 50th read from pid 4711"></textarea>
@@ -499,7 +605,8 @@ tr.inactive td { color: var(--ink-2); }
         <button id="attachButton" class="button" type="button" disabled>Human Review Required -> Compile &amp; Attach</button>
       </div>
       <div id="composerStatus" role="status"></div>
-    </div>
+      </div>
+    </details>
   </section>
 </main>
 <div id="tooltip" hidden></div>
@@ -1856,16 +1963,32 @@ function loadReplayScene(index) {
   }
 }
 
+const bridgeToggle = byId("bridgeToggle");
+const bridgeFormEl = byId("bridgeForm");
+if (bridgeToggle && bridgeFormEl) {
+  bridgeToggle.addEventListener("click", () => {
+    const show = bridgeFormEl.hidden;
+    bridgeFormEl.hidden = !show;
+    bridgeToggle.setAttribute("aria-expanded", String(show));
+    if (show) { byId("bridgeInput").focus(); }
+  });
+}
+
 loadPreset(PRESETS[0]);
+const composerDetails = byId("composerDetails");
 if (isHostedReplay) {
+  if (composerDetails) { composerDetails.open = false; }
   const bar = byId("replayBar");
   bar.hidden = false;
   bar.style.display = "flex";
   for (const btn of bar.querySelectorAll("button[data-replay]")) {
     btn.addEventListener("click", () => loadReplayScene(Number(btn.dataset.replay)));
   }
-  loadReplayScene(0);
+  loadReplayScene(4);
 } else {
+  if (composerDetails) { composerDetails.open = true; }
+  if (bridgeFormEl) { bridgeFormEl.hidden = false; }
+  if (bridgeToggle) { bridgeToggle.hidden = true; }
   stepPreview();
   renderState(preview);
   setInterval(() => {

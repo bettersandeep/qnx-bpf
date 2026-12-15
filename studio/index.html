@@ -172,7 +172,7 @@ input, select, .button { height: 32px; }
 main {
   flex: 1 0 auto;
   display: grid;
-  grid-template-columns: repeat(24, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
   grid-template-rows: minmax(390px, auto) minmax(240px, auto) auto;
   gap: 12px;
   padding: 14px 20px 20px;
@@ -190,11 +190,8 @@ main {
   border-radius: 4px;
   overflow: hidden;
 }
-#topologyPanel { grid-area: 1 / 1 / 2 / 13; }
-#realtimePanel { grid-area: 1 / 13 / 2 / 25; }
-#programsPanel { grid-area: 2 / 1 / 3 / 14; }
-#eventsPanel { grid-area: 2 / 14 / 3 / 25; }
-#composerPanel { grid-area: 3 / 1 / 4 / 25; }
+#topologyPanel, #realtimePanel, #programsPanel, #eventsPanel { min-width: 0; }
+#composerPanel { grid-column: 1 / -1; min-width: 0; }
 .panel-head {
   display: flex;
   align-items: center;
@@ -410,14 +407,12 @@ tr.inactive td { color: var(--ink-2); }
 #attachButton:disabled { border-color: var(--amber); color: var(--amber); }
 #composerStatus { min-height: 19px; font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
 
-@media (max-width: 1500px) {
+@media (max-width: 1079px) {
   body { height: auto; min-height: 100vh; }
   header { flex-wrap: wrap; gap: 10px 20px; }
   main { flex: none; grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
-  main .panel { grid-area: auto; }
-  #topologyPanel, #realtimePanel { height: 440px; }
-  #eventsPanel { height: 320px; }
-  #composerPanel { height: 560px; }
+  #topologyPanel, #realtimePanel { min-height: 380px; }
+  #eventsPanel { min-height: 260px; }
 }
 @media (max-width: 760px) {
   #bridgeForm { margin-left: 0; width: 100%; }

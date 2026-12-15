@@ -587,7 +587,7 @@ html:not(.js) .needs-js { display: none; }
   <div id="city-canvas-wrap"></div>
   <div class="city-card" id="city-story">
     <h3 id="story-title">What You Are Looking At (QNX OS 8.0 + eBPF)</h3>
-    <p id="story-text">eBPF lets you load tiny inspection programs into a live system without rebooting. On Linux, eBPF runs inside the kernel (one bug can crash everything). Here on QNX OS 8.0, eBPF runs as a safe user-space QC Gate inspecting crates on a live factory conveyor.</p>
+    <p id="story-text">eBPF lets you load tiny inspection programs into a live machine without restarting it. On Linux, those programs run inside the OS core (one bug can crash the whole factory). On QNX OS 8.0, we run them in a safe user-space QC Gate inspecting crates on a live conveyor.</p>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
       <button type="button" class="city-btn" id="act-prev">&lt;- Prev</button>
       <button type="button" class="city-btn active" id="act-next">Next Step -&gt;</button>
@@ -612,9 +612,9 @@ html:not(.js) .needs-js { display: none; }
       <button type="button" class="city-btn" id="btn-spike">Send Defective Part (QC Reject + Alert)</button>
       <button type="button" class="city-btn danger" id="btn-bypass">Try Bypassing QC (secpol EPERM)</button>
       <button type="button" class="city-btn" id="btn-chaos">Simulate Jam (Chaos EIO)</button>
-      <button type="button" class="city-btn" id="btn-stress">QC Flood: OFF</button>
-      <button type="button" class="city-btn good" id="btn-sporadic">SCHED_SPORADIC: ON</button>
-      <button type="button" class="city-btn danger" id="btn-linux">Compare: Linux Ring-0 Bug</button>
+      <button type="button" class="city-btn" id="btn-stress">Heavy QC Traffic: OFF</button>
+      <button type="button" class="city-btn good" id="btn-sporadic">CPU Speed Limit: ON</button>
+      <button type="button" class="city-btn danger" id="btn-linux">Compare: Bug on Linux</button>
     </div>
   </div>
 </section>
@@ -683,24 +683,24 @@ html:not(.js) .needs-js { display: none; }
 <p>eBPF lets you load small programs that inspect and change system events at run time. On Linux, these programs run in the kernel, at ring 0. In this codelab, you run them in a normal QNX process.</p>
 
 <div class="lab-box needs-js" id="step1-arena">
-  <h4>Try It First: Crash Ring-0 Linux vs. Survive on QNX OS 8.0</h4>
-  <p style="margin:0 0 10px;font:14px/1.5 var(--sans);color:var(--muted)">Both systems are running a 1 kHz real-time control loop. Trigger a fault or bypass attempt and watch what happens.</p>
+  <h4>Try It First: Linux (Inside the OS Core) vs. QNX OS 8.0 (Isolated Safe Room)</h4>
+  <p style="margin:0 0 10px;font:14px/1.5 var(--sans);color:var(--muted)">Both factories are running a fast robot arm (1,000 checks per second). Break the inspection filter or try skipping QC and see what happens.</p>
   <div class="arena">
     <div class="arena-card" id="arena-linux">
-      <div class="arena-head"><span>Linux (Ring-0 eBPF)</span><span class="arena-pill" id="pill-linux">RUNNING 1 kHz</span></div>
-      <canvas class="arena-pulse" id="pulse-linux" width="300" height="36" aria-label="Linux heartbeat"></canvas>
-      <p class="arena-log" id="log-linux">eBPF runs inside kernel address space.</p>
+      <div class="arena-head"><span>Linux (QC inside OS core)</span><span class="arena-pill" id="pill-linux">ROBOT RUNNING</span></div>
+      <canvas class="arena-pulse" id="pulse-linux" width="300" height="36" aria-label="Linux robot heartbeat"></canvas>
+      <p class="arena-log" id="log-linux">Inspection code runs directly inside the Linux kernel.</p>
     </div>
     <div class="arena-card shielded" id="arena-qnx">
-      <div class="arena-head"><span>QNX OS 8.0 (qnx-bpf)</span><span class="arena-pill" id="pill-qnx">RUNNING 1 kHz</span></div>
-      <canvas class="arena-pulse" id="pulse-qnx" width="300" height="36" aria-label="QNX heartbeat"></canvas>
-      <p class="arena-log" id="log-qnx">eBPF isolated in qnx-bpfd (user space) + secpol.</p>
+      <div class="arena-head"><span>QNX OS 8.0 (qnx-bpf)</span><span class="arena-pill" id="pill-qnx">ROBOT RUNNING</span></div>
+      <canvas class="arena-pulse" id="pulse-qnx" width="300" height="36" aria-label="QNX robot heartbeat"></canvas>
+      <p class="arena-log" id="log-qnx">Inspection code runs in its own isolated user-space room.</p>
     </div>
   </div>
   <div class="lab-row">
-    <button type="button" class="btn" id="arena-safe">Send Safe Sensor Frame</button>
-    <button type="button" class="btn" id="arena-bug">Inject Bad eBPF Bug</button>
-    <button type="button" class="btn" id="arena-bypass">Try Direct Bypass (/dev/priv/sensor0)</button>
+    <button type="button" class="btn" id="arena-safe">Send Good Part</button>
+    <button type="button" class="btn" id="arena-bug">Break the QC Filter (Bug)</button>
+    <button type="button" class="btn" id="arena-bypass">Try Skipping QC</button>
     <button type="button" class="btn" id="arena-reset">Reset</button>
   </div>
 </div>
@@ -2472,20 +2472,20 @@ try {
   const btnStress = document.getElementById("btn-stress");
   btnStress.addEventListener("click", () => {
     const on = city.toggleStress();
-    btnStress.textContent = "QC Flood: " + (on ? "ON" : "OFF");
+    btnStress.textContent = "Heavy QC Traffic: " + (on ? "ON" : "OFF");
     btnStress.classList.toggle("active", on);
   });
   const btnSpor = document.getElementById("btn-sporadic");
   btnSpor.addEventListener("click", () => {
     const on = city.toggleSporadic();
-    btnSpor.textContent = "SCHED_SPORADIC: " + (on ? "ON" : "OFF");
+    btnSpor.textContent = "CPU Speed Limit: " + (on ? "ON" : "OFF");
     btnSpor.classList.toggle("good", on);
     btnSpor.classList.toggle("danger", !on);
   });
   const btnLinux = document.getElementById("btn-linux");
   btnLinux.addEventListener("click", () => {
     const panicked = city.toggleLinuxPanic();
-    btnLinux.textContent = panicked ? "Restore QNX OS 8.0" : "Compare: Linux Ring-0 Bug";
+    btnLinux.textContent = panicked ? "Restore QNX OS 8.0" : "Compare: Bug on Linux";
     btnLinux.classList.toggle("active", panicked);
   });
 } catch (err) {

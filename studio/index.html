@@ -201,7 +201,9 @@ main {
   border-bottom: 1px solid var(--line);
   background: var(--panel);
 }
-h2 { margin: 0 auto 0 0; font: 400 16px/1.2 var(--serif); color: var(--ink); }
+h2 { margin: 0; font: 400 16px/1.2 var(--serif); color: var(--ink); }
+.panel-title-wrap { margin-right: auto; min-width: 0; }
+.panel-sub { margin: 2px 0 0; font-size: 12px; line-height: 1.35; color: var(--ink-2); }
 .aside { color: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
 
 #composerDetails > summary.panel-head {
@@ -212,6 +214,7 @@ h2 { margin: 0 auto 0 0; font: 400 16px/1.2 var(--serif); color: var(--ink); }
 #composerDetails[open] > summary.panel-head {
   border-bottom: 1px solid var(--line);
 }
+#composerDetails > summary.panel-head h2 { margin-right: auto; }
 #composerDetails > summary.panel-head::-webkit-details-marker { display: none; }
 #composerDetails > summary.panel-head::before {
   content: "+";
@@ -465,7 +468,10 @@ tr.inactive td { color: var(--ink-2); }
 <main>
   <section id="topologyPanel" class="panel" aria-labelledby="topologyTitle">
     <div class="panel-head">
-      <h2 id="topologyTitle">Microkernel mediation topology</h2>
+      <div class="panel-title-wrap">
+        <h2 id="topologyTitle">Microkernel mediation topology</h2>
+        <p class="panel-sub">Device I/O routes through qnx-bpfd; direct /dev/priv/sensor0 bypasses hit QNX secpol (EPERM).</p>
+      </div>
       <button id="sendMediated" class="button small" type="button">Send mediated read</button>
       <button id="sendDirect" class="button small danger" type="button">Try direct access</button>
     </div>
@@ -521,7 +527,10 @@ tr.inactive td { color: var(--ink-2); }
 
   <section id="realtimePanel" class="panel" aria-labelledby="realtimeTitle">
     <div class="panel-head">
-      <h2 id="realtimeTitle">Hard real-time isolation</h2>
+      <div class="panel-title-wrap">
+        <h2 id="realtimeTitle">Hard real-time isolation</h2>
+        <p class="panel-sub">1 kHz control loop jitter on QEMU (software TCG adds ~2-5 ms host timer noise; pidin/tracelogger prove Core 0 vs Core 1 split).</p>
+      </div>
       <span id="coreInfo" class="aside"></span>
     </div>
     <div class="controls">
@@ -550,7 +559,10 @@ tr.inactive td { color: var(--ink-2); }
 
   <section id="programsPanel" class="panel" aria-labelledby="programsTitle">
     <div class="panel-head">
-      <h2 id="programsTitle">Loaded eBPF programs and maps</h2>
+      <div class="panel-title-wrap">
+        <h2 id="programsTitle">Loaded eBPF programs and maps</h2>
+        <p class="panel-sub">Active clang -target bpf probes, invocation counts, and live /dev/shmem/qnxbpf_maps counters.</p>
+      </div>
       <span class="aside mono">/dev/shmem/qnxbpf_maps</span>
     </div>
     <div class="table-scroll" tabindex="0" aria-label="Loaded eBPF programs">
@@ -567,7 +579,10 @@ tr.inactive td { color: var(--ink-2); }
 
   <section id="eventsPanel" class="panel" aria-labelledby="eventsTitle">
     <div class="panel-head">
-      <h2 id="eventsTitle">Live event and secpol audit stream</h2>
+      <div class="panel-title-wrap">
+        <h2 id="eventsTitle">Live event and secpol audit stream</h2>
+        <p class="panel-sub">Recorded kernel-trace triggers, .kev flight-recorder dumps, stock /dev/random reads, and secpol denials.</p>
+      </div>
       <span class="aside">secpol EPERM total: <strong id="epermCount">-</strong></span>
     </div>
     <div id="eventLog" tabindex="0" role="log" aria-live="off" aria-label="Event stream"></div>

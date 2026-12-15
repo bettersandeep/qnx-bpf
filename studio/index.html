@@ -360,7 +360,7 @@ tr.inactive td { color: var(--ink-2); }
   <button class="button small" type="button" data-replay="2">3. secpol Kernel EPERM</button>
   <button class="button small" type="button" data-replay="3">4. SCHED_SPORADIC + 31k Calls</button>
   <button class="button small" type="button" data-replay="4">5. Live Kernel Trace &amp; .kev Flight Recorder</button>
-  <a href="https://qnx-bpf.bettersandeep.com/" style="margin-left:auto;color:var(--cyan);font-size:12px">Open 8-Step Codelab -&gt;</a>
+  <a href="https://qnx-bpf.bettersandeep.com/" style="margin-left:auto;color:var(--cyan);font-size:12px">Open 10-Step Codelab -&gt;</a>
 </div>
 
 <main>
@@ -1006,8 +1006,8 @@ function renderPrograms(state) {
     appendCell(row, formatCount(program.drops));
     appendCell(row, formatCount(program.injected_errors));
     const hasTiming = nsPerCycle > 0 && program.invocations > 0;
-    appendCell(row, hasTiming ? formatCount(program.total_cycles / program.invocations * nsPerCycle) : "-");
-    appendCell(row, hasTiming ? formatCount(program.max_cycles * nsPerCycle) : "-");
+    appendCell(row, hasTiming && program.total_cycles > 0 ? formatCount(program.total_cycles / program.invocations * nsPerCycle) : "-");
+    appendCell(row, hasTiming && program.max_cycles > 0 ? formatCount(program.max_cycles * nsPerCycle) : "-");
   }
   if (state.progs.length === 0) {
     const cell = rows.insertRow().insertCell();
@@ -1255,13 +1255,26 @@ function drawJitterChart() {
   const seriesColors = { p50: color.cyan, p99: color.amber, max: color.rose };
   for (const [name, strokeStyle] of Object.entries(seriesColors)) {
     context.strokeStyle = strokeStyle;
+    context.fillStyle = strokeStyle;
     context.lineWidth = 2;
     context.lineJoin = "round";
-    context.beginPath();
-    jitterHistory.forEach((point, index) => {
-      context.lineTo(jitterXPosition(plot, index), yPosition(point[name]));
-    });
-    context.stroke();
+    if (jitterHistory.length === 1) {
+      const y = yPosition(jitterHistory[0][name]);
+      const x = jitterXPosition(plot, 0);
+      context.beginPath();
+      context.moveTo(plot.left, y);
+      context.lineTo(plot.right, y);
+      context.stroke();
+      context.beginPath();
+      context.arc(x, y, 4, 0, Math.PI * 2);
+      context.fill();
+    } else {
+      context.beginPath();
+      jitterHistory.forEach((point, index) => {
+        context.lineTo(jitterXPosition(plot, index), yPosition(point[name]));
+      });
+      context.stroke();
+    }
   }
 
   const hovered = chartHover.jitter === null ? null : jitterHistory[chartHover.jitter];
@@ -1286,6 +1299,9 @@ function drawJitterChart() {
 // hist_buckets only grows, so the last 10 s are the newest counts minus the oldest counts.
 function recentHistogram() {
   const newest = histogramHistory[histogramHistory.length - 1] || new Array(HIST_BUCKETS).fill(0);
+  if (histogramHistory.length < 2) {
+    return newest;
+  }
   const oldest = histogramHistory[0] || newest;
   const difference = newest.map((count, index) => count - oldest[index]);
   const wasReset = difference.some((count) => count < 0);
@@ -1796,26 +1812,26 @@ const REPLAY_SCENES = [
     },
   },
   {
-    label: "5. Live Kernel Trace (8,080 QNX 8.0 events) + .kev Flight Recorder + Stock /dev/random Overlay",
+    label: "5. Live Kernel Trace (6,839 QNX 8.0 events) + .kev Flight Recorder + Stock /dev/random Overlay (composite of 4 recorded runs)",
     state: {
-      target: { os: "QNX OS 8.0", arch: "x86_64" }, version: 1, cycles_per_sec: 992158133,
+      target: { os: "QNX OS 8.0", arch: "x86_64" }, version: 1, cycles_per_sec: 994839379,
       active_prog_count: 3, secpol_eperm_count: 2,
       map_values: [
         4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 1, 87, 317, 471, 1654, 1612, 1135, 498, 940,
-        0, 0, 0, 0, 0, 0, 0, 0, 8080, 519, 3992, 2524, 4039, 4041, 1, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 213, 110, 74, 830, 1549, 1362, 1171, 1456,
+        0, 0, 0, 0, 0, 0, 0, 0, 6839, 226, 4200, 1450, 3611, 3228, 1, 0,
         ...new Array(16).fill(0)
       ],
       progs: [
-        { active: 1, prog_id: 0, exec_mode: 0, insn_count: 24, name: "ipc_trace_hist", target_path: "procnto:tracebuf", invocations: 8080, passes: 8080, drops: 0, modifications: 0, injected_errors: 0, total_cycles: 0, max_cycles: 0 },
-        { active: 1, prog_id: 1, exec_mode: 0, insn_count: 29, name: "flight_trigger", target_path: "procnto:tracebuf", invocations: 8078, passes: 8077, drops: 1, modifications: 0, injected_errors: 0, total_cycles: 0, max_cycles: 0 },
-        { active: 1, prog_id: 2, exec_mode: 0, insn_count: 36, name: "sensor_guard", target_path: "/dev/random", invocations: 4, passes: 4, drops: 0, modifications: 0, injected_errors: 0, total_cycles: 0, max_cycles: 0 },
+        { active: 1, prog_id: 0, exec_mode: 0, insn_count: 24, name: "ipc_trace_hist", target_path: "procnto:tracebuf", invocations: 6839, passes: 6839, drops: 0, modifications: 0, injected_errors: 0, total_cycles: 0, max_cycles: 0 },
+        { active: 1, prog_id: 1, exec_mode: 0, insn_count: 29, name: "flight_trigger", target_path: "procnto:tracebuf", invocations: 6794, passes: 6793, drops: 1, modifications: 0, injected_errors: 0, total_cycles: 0, max_cycles: 0 },
+        { active: 1, prog_id: 2, exec_mode: 0, insn_count: 36, name: "sensor_guard", target_path: "/dev/random", invocations: 4, passes: 4, drops: 0, modifications: 0, injected_errors: 0, total_cycles: 5085292, max_cycles: 4119083 },
       ],
-      rt: { sporadic_enabled: 1, stress_probe_active: 0, control_core: 0, probe_core: 1, ticks_total: 8079, deadline_misses: 0, p50_jitter_ns: 0, p99_jitter_ns: 0, max_jitter_ns: 0, hist_buckets: [0,0,0,0,0,0,0,1,87,317,471,1654,1612,1135,498,940] },
+      rt: { sporadic_enabled: 1, stress_probe_active: 1, control_core: 0, probe_core: 1, ticks_total: 800, deadline_misses: 796, p50_jitter_ns: 2490367, p99_jitter_ns: 3670015, max_jitter_ns: 5691772, hist_buckets: [0,0,0,2,1,0,0,1,0,29,26,83,654,4,0,0] },
       events: [
-        { seq: 11, timestamp_cycles: 0, client_pid: 0, action: 0, prog_id: 0, err_code: 0, summary: "qnx-bpf-trace: 8 kernel buffers, 8080 live events (comm=519 cpu0=4039 cpu1=4041)" },
-        { seq: 12, timestamp_cycles: 0, client_pid: 0, action: 1, prog_id: 1, err_code: 0, summary: "FLIGHT RECORDER TRIGGERED -> wrote valid .kev (2022 events, 35059 bytes), traceprinter rc=0 (1957 lines)" },
-        { seq: 13, timestamp_cycles: 0, client_pid: 0, action: 0, prog_id: 2, err_code: 0, summary: "qnx-bpfd -O -p /dev/random: 64 real random bytes read, CALLS=4 PASS=4 map[0]=4" },
+        { seq: 11, timestamp_cycles: 0, client_pid: 0, action: 0, prog_id: 0, err_code: 0, summary: "qnx-bpf-trace: 8 kernel buffers, 6839 live events (comm=226 cpu0=3611 cpu1=3228)" },
+        { seq: 12, timestamp_cycles: 0, client_pid: 0, action: 1, prog_id: 1, err_code: 0, summary: "FLIGHT RECORDER TRIGGERED -> wrote valid .kev (2022 events, 35059 bytes), traceprinter rc=0 (1892 lines)" },
+        { seq: 13, timestamp_cycles: 0, client_pid: 0, action: 0, prog_id: 2, err_code: 0, summary: "qnx-bpfd -O -p /dev/random (crw-rw-r-- preserved): 64 real bytes read, CALLS=4 PASS=4 map[0]=4" },
       ],
     },
   },

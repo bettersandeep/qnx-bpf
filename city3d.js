@@ -11,6 +11,9 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 const BUILDINGS = {
   procnto: {
     name: "Factory Power Core (procnto Microkernel)",
+    label: "QNX 8.0 Microkernel (IPC)",
+    labelY: 5.5,
+    dot: "#0ea5e9",
     role: "QNX OS 8.0 Microkernel (Kernel 2.8.0)",
     plain: "The tiny QNX core. It only passes messages between stations and runs no factory code itself.",
     step: 1,
@@ -21,6 +24,9 @@ const BUILDINGS = {
   },
   client: {
     name: "Assembly Line Feed",
+    label: "Client App (untrusted_client_t)",
+    labelY: 4.8,
+    dot: "#64748b",
     role: "Client: untrusted_client_t (uid 1000)",
     plain: "Makes parts and puts them on the conveyor. It is not allowed to skip the QC gate.",
     step: 6,
@@ -31,6 +37,9 @@ const BUILDINGS = {
   },
   bpfd: {
     name: "eBPF QC Inspection Gate (Core 1)",
+    label: "qnx-bpfd (/dev/sensor0 eBPF)",
+    labelY: 5.4,
+    dot: "#0f766e",
     role: "qnx-bpfd (qnx_bpfd_t) | SCHED_SPORADIC 8s",
     plain: "Scans every part with hot-loaded eBPF rules and kicks bad parts into the scrap bin.",
     step: 3,
@@ -41,6 +50,9 @@ const BUILDINGS = {
   },
   driver: {
     name: "Packing Bay (/dev/priv/sensor0)",
+    label: "Driver (/dev/priv/sensor0 + secpol)",
+    labelY: 5.2,
+    dot: "#2563eb",
     role: "Driver: sensor_drv_t | Fixed Prio 10r",
     plain: "Accepts only inspected parts. The security fence stops every station that tries to skip QC.",
     step: 5,
@@ -51,6 +63,9 @@ const BUILDINGS = {
   },
   brakes: {
     name: "Fast Safety Robot Arm (Core 0)",
+    label: "1 kHz Control Loop (Core 0, SCHED_FIFO)",
+    labelY: 5.0,
+    dot: "#d97706",
     role: "1,000 moves/sec | rt_control_loop (SCHED_FIFO 50f)",
     plain: "A safety-critical robot arm on its own CPU core. Heavy QC traffic never slows it down.",
     step: 7,
@@ -61,6 +76,9 @@ const BUILDINGS = {
   },
   shmem: {
     name: "Control Room Alert Tower",
+    label: "qnx-bpf-trace (Core 1, .kev Tracer)",
+    labelY: 6.4,
+    dot: "#16a34a",
     role: "/dev/shmem/qnxbpf_maps | qnxbpf_bridge_t",
     plain: "Shows live pass, reject and alarm counts without ever slowing the factory floor.",
     step: 8,
@@ -2153,6 +2171,54 @@ export function initQnxCity(container, callbacks) {
     }
 
     renderer.render(scene, camera);
+    updateStationLabels();
+  }
+
+  /* Persistent SimCity-style floating station pills projected from 3D world coords. */
+  const labelsLayer = document.createElement("div");
+  labelsLayer.className = "city-labels-layer";
+  container.appendChild(labelsLayer);
+  const labelAnchor = new THREE.Vector3();
+  const stationLabelNodes = Object.keys(BUILDINGS).map((key) => {
+    const info = BUILDINGS[key];
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "city-station-pill";
+    btn.dataset.station = key;
+    const dot = document.createElement("span");
+    dot.className = "pill-dot";
+    dot.style.background = info.dot || "#0ea5e9";
+    btn.appendChild(dot);
+    btn.appendChild(document.createTextNode(info.label || info.name));
+    btn.addEventListener("click", () => {
+      flyToBuilding(key);
+      if (opts && opts.onSelectBuilding) {
+        opts.onSelectBuilding(key, info);
+      }
+    });
+    labelsLayer.appendChild(btn);
+    return { key, info, btn };
+  });
+
+  function updateStationLabels() {
+    const w = container.clientWidth || 1;
+    const h = container.clientHeight || 1;
+    for (let i = 0; i < stationLabelNodes.length; i++) {
+      const item = stationLabelNodes[i];
+      const [bx, , bz] = item.info.pos;
+      labelAnchor.set(bx, item.info.labelY || 5.0, bz);
+      labelAnchor.project(camera);
+      if (labelAnchor.z > 1) {
+        item.btn.style.opacity = "0";
+        item.btn.style.pointerEvents = "none";
+        continue;
+      }
+      const x = (labelAnchor.x * 0.5 + 0.5) * w;
+      const y = (-labelAnchor.y * 0.5 + 0.5) * h;
+      item.btn.style.opacity = "1";
+      item.btn.style.pointerEvents = "auto";
+      item.btn.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0) translate(-50%, -100%)`;
+    }
   }
   rafId = requestAnimationFrame(animate);
 
@@ -2164,6 +2230,9 @@ export function initQnxCity(container, callbacks) {
     canvas.removeEventListener("pointerdown", onPointerDown);
     canvas.removeEventListener("pointerup", onPointerUp);
     showHoverTip(null);
+    if (labelsLayer.parentNode) {
+      labelsLayer.parentNode.removeChild(labelsLayer);
+    }
     controls.dispose();
     renderer.dispose();
   }

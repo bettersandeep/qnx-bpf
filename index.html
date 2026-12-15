@@ -573,9 +573,9 @@ html:not(.js) .needs-js { display: none; }
 <a class="skip" href="#content">Skip to the content</a>
 <header class="top">
   <a class="brand" href="https://bettersandeep.com/">bettersandeep.com</a>
-  <h1>QNX-BPF: The 1-Millisecond City</h1>
+  <h1>QNX-BPF: The 3D Smart Factory</h1>
   <div class="mode-switch needs-js" role="group" aria-label="View mode">
-    <button type="button" id="view-city-btn" aria-pressed="true">3D City</button>
+    <button type="button" id="view-city-btn" aria-pressed="true">3D Factory</button>
     <button type="button" id="view-text-btn" aria-pressed="false">Text Codelab (8 Steps)</button>
   </div>
   <a class="brand" href="https://qnx-bpf.bettersandeep.com/studio/">Replay Studio</a>
@@ -586,8 +586,8 @@ html:not(.js) .needs-js { display: none; }
 <section id="city-stage" aria-label="Interactive 3D QNX-BPF City">
   <div id="city-canvas-wrap"></div>
   <div class="city-card" id="city-story">
-    <h3 id="story-title">Act 1 of 5 - The 1-Millisecond City (110 km/h)</h3>
-    <p id="story-text">An autonomous car is cruising at 110 km/h. Its 1 kHz Brake Tower (North, Core 0, 50f) must pulse every 1 ms. Drag to orbit, scroll to zoom, or click any building.</p>
+    <h3 id="story-title">Act 1 of 5 - Welcome to the QNX Smart Factory</h3>
+    <p id="story-text">Parts travel from the Assembly Line (West) through the eBPF QC Gate to the Packing Bay (East), while the 1 kHz Safety Robot Arm (North, Core 0) runs non-stop. Drag to orbit or click any station.</p>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
       <button type="button" class="city-btn" id="act-prev">&lt;- Prev</button>
       <button type="button" class="city-btn active" id="act-next">Next Act -&gt;</button>
@@ -606,13 +606,13 @@ html:not(.js) .needs-js { display: none; }
     </div>
   </div>
   <div class="city-dock-wrap">
-    <div class="city-ticker" id="city-ticker" aria-live="polite">Live QNX 8.0 City ready - trigger a crisis below or click any 3D district.</div>
+    <div class="city-ticker" id="city-ticker" aria-live="polite">QNX 8.0 Smart Factory live - send a good or defective part below, or click any station.</div>
     <div class="city-dock">
-      <button type="button" class="city-btn good" id="btn-safe">Send Safe Frame</button>
-      <button type="button" class="city-btn" id="btn-spike">Phantom Spike 0x900 (DROP)</button>
-      <button type="button" class="city-btn danger" id="btn-bypass">Direct Bypass (secpol EPERM)</button>
-      <button type="button" class="city-btn" id="btn-chaos">Chaos Fault (EIO)</button>
-      <button type="button" class="city-btn" id="btn-stress">Stress Flood: OFF</button>
+      <button type="button" class="city-btn good" id="btn-safe">Send Good Part</button>
+      <button type="button" class="city-btn" id="btn-spike">Send Defective Part (QC Reject + Alert)</button>
+      <button type="button" class="city-btn danger" id="btn-bypass">Try Bypassing QC (secpol EPERM)</button>
+      <button type="button" class="city-btn" id="btn-chaos">Simulate Jam (Chaos EIO)</button>
+      <button type="button" class="city-btn" id="btn-stress">QC Flood: OFF</button>
       <button type="button" class="city-btn good" id="btn-sporadic">SCHED_SPORADIC: ON</button>
       <button type="button" class="city-btn danger" id="btn-linux">Compare: Linux Ring-0 Bug</button>
     </div>
@@ -2472,7 +2472,7 @@ try {
   const btnStress = document.getElementById("btn-stress");
   btnStress.addEventListener("click", () => {
     const on = city.toggleStress();
-    btnStress.textContent = "Stress Flood: " + (on ? "ON" : "OFF");
+    btnStress.textContent = "QC Flood: " + (on ? "ON" : "OFF");
     btnStress.classList.toggle("active", on);
   });
   const btnSpor = document.getElementById("btn-sporadic");

@@ -582,9 +582,20 @@ uint64_t qnxbpf_vm_exec(qnxbpf_vm_t *vm, qnxbpf_ctx_t *ctx, uint64_t *exec_cycle
         append_event(vm, run.client_pid, QNXBPF_ACTION_DROP, EFAULT, summary);
     }
 
-    /* The program can write payload_len. Keep it safe for the caller to use as a size. */
+    /* The program can write payload_len. Fail closed if MODIFY overflows the buffer. */
     if (ctx->payload_len > QNXBPF_MAX_PAYLOAD) {
+        uint32_t bad_len = ctx->payload_len;
         ctx->payload_len = QNXBPF_MAX_PAYLOAD;
+        if (result == QNXBPF_ACTION_MODIFY) {
+            if (vm->shm != NULL || vm->event_cb != NULL) {
+                char summary[sizeof(((qnxbpf_event_t *)0)->summary)];
+                snprintf(summary, sizeof(summary),
+                         "vm fault: MODIFY payload_len %u exceeds max %u",
+                         bad_len, (unsigned)QNXBPF_MAX_PAYLOAD);
+                append_event(vm, run.client_pid, QNXBPF_ACTION_DROP, EMSGSIZE, summary);
+            }
+            result = QNXBPF_ACTION_DROP;
+        }
     }
 
     if (exec_cycles_out != NULL) {

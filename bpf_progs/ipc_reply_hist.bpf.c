@@ -23,6 +23,9 @@ uint64_t ipc_reply_hist(struct qnxbpf_ctx *ctx)
     }
 
     __builtin_memcpy(&rec, ctx->payload, sizeof(rec));
+    if ((rec.header & 0x80000000U) != 0U) {
+        return QNXBPF_ACTION_PASS;
+    }
     qnxbpf_map_inc(QNXBPF_MAP_TRACE_TOTAL, 1);
 
     now_ts = (uint64_t)rec.data0;

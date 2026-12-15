@@ -62,7 +62,7 @@ static qnxbpf_shm_state_t *shared_state;
  * cannot free a program in use.
  */
 static program_t programs[QNXBPF_MAX_PROGS];
-static pthread_mutex_t programs_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t programs_lock;
 
 static char public_device_path[QNXBPF_MAX_PATH] = QNXBPF_PUB_SENSOR_PATH;
 static char private_device_path[QNXBPF_MAX_PATH] = QNXBPF_PRIV_SENSOR_PATH;
@@ -896,12 +896,13 @@ static void serve_devices(void)
             exit(EXIT_FAILURE);
         }
         struct stat st;
-        if (fstat(backend_fd, &st) == 0) {
-            sensor_attr.mode = (mode_t)(st.st_mode & (S_IFMT | 07777));
-            sensor_attr.uid = st.st_uid;
-            sensor_attr.gid = st.st_gid;
-            sensor_attr.rdev = st.st_rdev;
+        if (fstat(backend_fd, &st) != 0) {
+            fail_startup("fstat");
         }
+        sensor_attr.mode = (mode_t)(st.st_mode & (S_IFMT | 0777));
+        sensor_attr.uid = st.st_uid;
+        sensor_attr.gid = st.st_gid;
+        sensor_attr.rdev = st.st_rdev;
     }
 
     mount_device(sensor_dispatch, public_device_path, &sensor_connect, &sensor_io,
@@ -1027,10 +1028,17 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
     }
     pthread_mutexattr_t lock_attr;
-    if (pthread_mutexattr_init(&lock_attr) == 0) {
-        (void)pthread_mutexattr_setprotocol(&lock_attr, PTHREAD_PRIO_INHERIT);
-        (void)pthread_mutex_init(&programs_lock, &lock_attr);
-        pthread_mutexattr_destroy(&lock_attr);
+    int lock_err = pthread_mutexattr_init(&lock_attr);
+    if (lock_err != 0) {
+        fprintf(stderr, "qnx-bpfd: pthread_mutexattr_init failed: %s\n", strerror(lock_err));
+        return EXIT_FAILURE;
+    }
+    (void)pthread_mutexattr_setprotocol(&lock_attr, PTHREAD_PRIO_INHERIT);
+    lock_err = pthread_mutex_init(&programs_lock, &lock_attr);
+    pthread_mutexattr_destroy(&lock_attr);
+    if (lock_err != 0) {
+        fprintf(stderr, "qnx-bpfd: pthread_mutex_init failed: %s\n", strerror(lock_err));
+        return EXIT_FAILURE;
     }
 
     shared_state = bpfd_shm_create();

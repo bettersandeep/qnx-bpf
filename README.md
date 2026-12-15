@@ -12,7 +12,7 @@ Standard `clang -O2 -target bpf` C probes, verified and run in user space, with 
 |---|---|---|---|
 | 1 min | Replay real QNX 8.0 runs in the browser (zero install) | 5 recorded scenes. Scene 5 is the live kernel trace and `.kev` flight recorder | [Live Replay Studio](https://qnx-bpf.bettersandeep.com/studio/) |
 | 1 min | Try the Codelab | 3D Factory view, or the 8-step Text Codelab | [Interactive 3D / Text Codelab](https://qnx-bpf.bettersandeep.com/) |
-| 3 min | Live kernel tracing | `qnx-bpf-trace`: 8,080 live events. `.kev` dump decoded by stock `traceprinter`: 1,957 lines, `rc=0` | [qnx800-live-trace.txt](evidence/qnx800-live-trace.txt) |
+| 3 min | Live kernel tracing | `qnx-bpf-trace`: 6,839 live events (continuation slots skipped). `.kev` dump decoded by stock `traceprinter`: 1,892 lines, `rc=0` | [qnx800-live-trace.txt](evidence/qnx800-live-trace.txt) |
 | 3 min | Stock driver overlay | `qnx-bpfd -O -p /dev/random` (`_RESMGR_FLAG_BEFORE`): 64 real bytes, 4 / 4 calls through the probe | [qnx800-stock-driver.txt](evidence/qnx800-stock-driver.txt) |
 | 3 min | `secpol` and VM suite | `on -T untrusted_client_t`: `EPERM` on `/dev/priv/sensor0`. 1,168 / 1,168 checks, +6.22 us VM delta | [qnx800-qemu-verification.txt](evidence/qnx800-qemu-verification.txt) |
 | 3 min | CPU budget | `pidin` `50f` / `8s` / `10r`. `tracelogger`: control loop on CPU 0, probes on CPU 1 | [qnx800-tracelogger.txt](evidence/qnx800-tracelogger.txt) |
@@ -94,7 +94,7 @@ All components are merged on `main`, cross-compiled with zero warnings on **QNX 
 | `qnx-bpfd` resource manager & bridge | `src/bpfd/` | Verified live on QNX OS 8.0 (`/dev/qnx-bpf`, `/dev/sensor0`, `/dev/shmem/qnxbpf_maps`) |
 | Demo driver & RT control loop | `src/demo_targets/` | Verified live on QNX OS 8.0 (`/dev/priv/sensor0`, `rt_control_loop`) |
 | QNX 8.0 security policy | `secpol/qnxbpf.secpol` | Verified live on QNX OS 8.0 (`secpolpush` + real kernel `EPERM` on `/dev/priv/sensor0`) |
-| Live kernel trace consumer | `src/bpfd/trace_consumer.c` | Verified live on QNX OS 8.0 (8,080 events, `.kev` decoded by stock `traceprinter`) |
+| Live kernel trace consumer | `src/bpfd/trace_consumer.c` | Verified live on QNX OS 8.0 (6,839 events, `.kev` decoded by stock `traceprinter`) |
 | Standard eBPF C probes & CLI | `bpf_progs/`, `cli/qnxbpf.py` | Verified with `clang 18 -target bpf` (7/7 probes, 32/32 CLI tests, 9/9 E2E tests with 0 TSan races) |
 | QNX-BPF Studio web dashboard | `studio/index.html`, `studio/server.py` | Verified (live bridge + honest preview mode) |
 | Interactive QNX 8.0 Codelab | `codelab/index.html`, `docs/QNX-PORTING-NOTES.md` | Complete 8-step standalone QNX 8.0 Codelab (`https://qnx-bpf.bettersandeep.com/`) |

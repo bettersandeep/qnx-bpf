@@ -327,6 +327,9 @@ static int run_live_trace(qnxbpf_vm_t *vm, qnxbpf_shm_state_t *shm,
             if (ev->data[1] == _TRACECOOKIE && ev->data[2] == _TRACECOOKIE) {
                 break;
             }
+            if ((ev->header & 0x80000000U) != 0U) {
+                continue;
+            }
             trace_rec_t rec = {
                 .header = ev->header,
                 .ev_class = _NTO_TRACE_GETEVENT_C(ev->header) >> 10,
@@ -384,6 +387,9 @@ static int run_live_trace(qnxbpf_vm_t *vm, qnxbpf_shm_state_t *shm,
             const traceevent_t *ev = &tb->data[i];
             if (ev->data[1] == _TRACECOOKIE && ev->data[2] == _TRACECOOKIE) {
                 break;
+            }
+            if ((ev->header & 0x80000000U) != 0U) {
+                continue;
             }
             trace_rec_t rec = {
                 .header = ev->header,
@@ -526,8 +532,11 @@ int main(int argc, char **argv)
     }
 
     uint64_t held = bpfd_shm_write_lock(shm);
+    for (unsigned slot = 16U; slot <= 31U; slot++) {
+        __atomic_store_n(&shm->map_values[slot], 0, __ATOMIC_RELAXED);
+    }
     for (unsigned slot = 40U; slot <= 47U; slot++) {
-        shm->map_values[slot] = 0;
+        __atomic_store_n(&shm->map_values[slot], 0, __ATOMIC_RELAXED);
     }
     bpfd_shm_write_unlock(shm, held);
 

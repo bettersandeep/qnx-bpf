@@ -32,8 +32,8 @@ Every number in this codelab comes from a recorded run on `QNX noname 8.0.0 2026
 | VM and verifier suite | 1,168 checks, 0 failed | `evidence/qnx800-live-trace.txt` |
 | Mediated read cost | +6.22 us per read (eBPF VM delta) | `evidence/qnx800-qemu-verification.txt` |
 | secpol bypass test | Direct open fails with `EPERM` | `evidence/qnx800-qemu-verification.txt` |
-| Live kernel trace | 8,080 live events from 8 kernel buffers, `rc=0` | `evidence/qnx800-live-trace.txt` |
-| Flight recorder | `.kev` of 2,022 events (35,059 bytes), 1,957 `traceprinter` lines, `rc=0` | `evidence/qnx800-live-trace.txt` |
+| Live kernel trace | 6,839 live events from 8 kernel buffers, `rc=0` | `evidence/qnx800-live-trace.txt` |
+| Flight recorder | `.kev` of 2,022 events (35,059 bytes), 1,892 `traceprinter` lines, `rc=0` | `evidence/qnx800-live-trace.txt` |
 | Stock `/dev/random` overlay | 64 real random bytes, 4 of 4 BPF calls passed | `evidence/qnx800-stock-driver.txt` |
 
 ![Linux Ring-0 eBPF vs QNX OS 8.0 Microkernel-Isolated Userspace eBPF](01-microkernel-ebpf-architecture.svg)
@@ -568,7 +568,7 @@ $ python3 cli/qnxbpf.py status --bridge http://127.0.0.1:8765
 Programs
   ID  NAME          TARGET       MODE         INSNS  CALLS  PASS  DROP  INJECT  MAX CYCLES
   --  ------------  -----------  -----------  -----  -----  ----  ----  ------  ----------
-  0   sensor_guard  /dev/random  interpreter  36     4      4     0     0       4165125
+  0   sensor_guard  /dev/random  interpreter  36     4      4     0     0       4119083
 
 Maps (/dev/shmem/qnxbpf_maps)
   SLOT  VALUE  USE
@@ -670,14 +670,14 @@ Verbatim verified output (`evidence/qnx800-live-trace.txt`):
 qnx-bpf-trace: verified /data/qnxbpf/ipc_trace_hist.bpf.o (24 insns, W^X interpreter)
 qnx-bpf-trace: kernel delivered buf_idx=0 (cpu=0, num_events=1011)
 qnx-bpf-trace: kernel delivered buf_idx=1 (cpu=0, num_events=1011)
-qnx-bpf-trace: consumed 8 kernel buffers, 8080 live events, 0 triggers
-qnx-bpf-trace: /dev/shmem maps: total=8080 comm=519 thread=3992 kercall=2524 cpu0=4039 cpu1=4041 triggers=0
+qnx-bpf-trace: consumed 8 kernel buffers, 6839 live events, 0 triggers
+qnx-bpf-trace: /dev/shmem maps: total=6839 comm=226 thread=4200 kercall=1450 cpu0=3611 cpu1=3228 triggers=0
 rc=0
 ```
 
-The probe saw 8,080 live kernel events in 2 seconds, split almost evenly across CPU 0 (4,039) and CPU 1 (4,041).
+The probe saw 6,839 live non-continuation kernel events in 2 seconds, split across CPU 0 (3,611) and CPU 1 (3,228).
 
-### Probe 2: live log2 inter-event latency histogram (`ipc_reply_hist.bpf.c`, 55 insns)
+### Probe 2: live log2 inter-event latency histogram (`ipc_reply_hist.bpf.c`, 60 insns)
 This probe stores the previous event timestamp in map slot 47, computes the delta to the current event, and increments one of 16 log2 buckets (slots 16 to 31).
 It finds the bucket with 4 fixed compare-and-shift steps instead of a loop, so the verifier accepts it as forward-only code:
 
@@ -698,12 +698,12 @@ It finds the bucket with 4 fixed compare-and-shift steps instead of a loop, so t
 /data/qnxbpf/qnx-bpf-trace -p /data/qnxbpf/ipc_reply_hist.bpf.o -s 2; echo rc=$?
 ```
 
-Verified output (excerpt from `evidence/qnx800-live-trace.txt`; the 2 `kernel delivered` lines are skipped):
+Verified output (excerpt from `evidence/qnx800-live-trace.txt`; the 2 `kernel delivered` lines and the zeroed `maps:` summary line are skipped):
 
 ```text
-qnx-bpf-trace: verified /data/qnxbpf/ipc_reply_hist.bpf.o (55 insns, W^X interpreter)
-qnx-bpf-trace: consumed 8 kernel buffers, 8079 live events, 0 triggers
-qnx-bpf-trace: /dev/shmem latency hist[0..15]: b0=0 b1=0 b2=0 b3=0 b4=0 b5=0 b6=0 b7=1 b8=87 b9=317 b10=471 b11=1654 b12=1612 b13=1135 b14=498 b15=940
+qnx-bpf-trace: verified /data/qnxbpf/ipc_reply_hist.bpf.o (60 insns, W^X interpreter)
+qnx-bpf-trace: consumed 8 kernel buffers, 6785 live events, 0 triggers
+qnx-bpf-trace: /dev/shmem latency hist[0..15]: b0=0 b1=0 b2=0 b3=0 b4=0 b5=0 b6=0 b7=0 b8=213 b9=110 b10=74 b11=830 b12=1549 b13=1362 b14=1171 b15=1456
 rc=0
 ```
 
@@ -741,14 +741,14 @@ Verified output (excerpt from `evidence/qnx800-live-trace.txt`; `...` marks skip
 ```text
 qnx-bpf-trace: verified /data/qnxbpf/flight_trigger.bpf.o (29 insns, W^X interpreter)
 qnx-bpf-trace: FLIGHT RECORDER TRIGGERED -> wrote valid .kev (2022 events, 35059 bytes) to /tmp/qnxbpf-flight.kev
-qnx-bpf-trace: consumed 8 kernel buffers, 8078 live events, 1 triggers
-qnx-bpf-trace: /dev/shmem maps: total=8078 comm=531 thread=0 kercall=0 cpu0=0 cpu1=0 triggers=1
+qnx-bpf-trace: consumed 8 kernel buffers, 6794 live events, 1 triggers
+qnx-bpf-trace: /dev/shmem maps: total=6794 comm=338 thread=0 kercall=0 cpu0=0 cpu1=0 triggers=1
 rc=0
 
--rw-r--r--  1 root root 34K 2026-12-15 14:52 /tmp/qnxbpf-flight.kev
+-rw-r--r--  1 root root 34K 2026-12-15 15:27 /tmp/qnxbpf-flight.kev
 
 rc=0
-1957 /tmp/tp.out
+1892 /tmp/tp.out
 TRACEPRINTER version 1.02
 TRACEPARSER LIBRARY version 1.02
  -- HEADER FILE INFORMATION -- 
@@ -757,23 +757,23 @@ TRACEPARSER LIBRARY version 1.02
        TRACE_VER_MINOR:: 01
    TRACE_LITTLE_ENDIAN:: TRUE
         TRACE_ENCODING:: 16 byte events
-  TRACE_CYCLES_PER_SEC:: 992158133
+  TRACE_CYCLES_PER_SEC:: 994839379
          TRACE_CPU_NUM:: 2
          TRACE_SYSNAME:: QNX
      TRACE_SYS_RELEASE:: 8.0.0
  -- KERNEL EVENTS -- 
-t:0x45f10e77e CPU:00 CONTROL         :BUFFER             sequence = 1, num_events = 1011
-t:0x45f10e77e CPU:00 THREAD          :THRUNNING          pid:1 tid:3 
-t:0x45f517be1 CPU:00 INTERRUPT       :INT_DELIVER       intr_id:0x80010000(2147549184)
-t:0x45fd60b97 CPU:00 KER_EXIT        :TIMER_TIMEOUT/75   prev_timeout_flags:0x00000000 otime(sec):0
-t:0x45fd763aa CPU:00 KER_CALL        :TIMER_TIMEOUT/75   timeout_flags:0x80001000 ntime(sec):18
+t:0x8544ea182 CPU:00 CONTROL         :BUFFER             sequence = 1, num_events = 1011
+t:0x8544ea182 CPU:00 THREAD          :THRUNNING          pid:1 tid:3 
+t:0x8545d935b CPU:00 INTERRUPT       :INT_DELIVER       intr_id:0x80010000(2147549184)
+t:0x8545e0ba3 CPU:00 SYSTEM          :TIMER              pid:585744 tid:1 timer_id:-1 flags:0x00000003 ACTIVE ABSOLUTE
+t:0x8545ea4cb CPU:00 KER_CALL        :TIMER_TIMEOUT/75   timeout_flags:0x80001000 ntime(sec):35
 ...
 ```
 
 Notice four facts in this capture:
 1. The probe fired exactly once (`triggers=1`) and the dump holds 2 full kernel buffers (2 x 1,011 = 2,022 events).
-2. The stock `traceprinter` accepts the file (`rc=0`) and decodes it into 1,957 lines of real `THREAD`, `INTERRUPT`, `KER_CALL`, and `KER_EXIT` events.
-3. The header reports 2 CPUs and the same 992 MHz trace clock as the VM benchmark.
+2. The stock `traceprinter` accepts the file (`rc=0`) and decodes it into 1,892 lines of real `THREAD`, `INTERRUPT`, `SYSTEM:TIMER`, and `KER_CALL` events.
+3. The header reports 2 CPUs, `uname()` target metadata (`QNX`, `noname`, `8.0.0`, `x86pc`), and the 994.8 MHz trace clock.
 4. In the recorded trace runs, the existing VM and verifier suite also passed again on the same image: `1168 checks, 0 failed`.
 
 ### Hands-on exercise: tune the flight-recorder threshold
@@ -792,8 +792,7 @@ The recorded runs saw about 520 COMM events in 2 seconds, so a threshold of 200 
 A threshold above the COMM count of your run never fires, and `qnx-bpf-trace` writes no `.kev` file.
 
 <aside class="negative">
-<strong>Honest caveats:</strong> The <code>.kev</code> header fields <code>TRACE_NODENAME</code> and <code>TRACE_MACHINE</code> are fixed strings (<code>noname</code>, <code>x86pc</code>) today.
-Under QEMU TCG, the trace clock and event rates are emulated, so use the histogram to compare runs on the same target, not as absolute hardware latency.
+<strong>Honest caveat:</strong> Under QEMU TCG, the trace clock and event rates are emulated, so use the histogram to compare runs on the same target, not as absolute hardware latency.
 </aside>
 
 ## Lock-Free `/dev/shmem` Telemetry, Studio, Troubleshooting, and Limits

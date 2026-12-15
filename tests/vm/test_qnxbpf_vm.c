@@ -528,7 +528,7 @@ static void test_payload_len_is_clamped(void)
     };
     qnxbpf_ctx_t ctx = make_ctx();
 
-    CHECK_EQUAL(RUN(program, &ctx, NULL), QNXBPF_ACTION_MODIFY);
+    CHECK_EQUAL(RUN(program, &ctx, NULL), QNXBPF_ACTION_DROP);
     CHECK_EQUAL(ctx.payload_len, QNXBPF_MAX_PAYLOAD);
 }
 

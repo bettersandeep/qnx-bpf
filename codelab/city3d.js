@@ -9,91 +9,91 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 const BUILDINGS = {
   procnto: {
-    name: "City Hall: procnto Microkernel",
+    name: "Factory Power Core (procnto)",
     role: "QNX OS 8.0 Microkernel (Kernel 2.8.0)",
     step: 1,
     pos: [0, 0, 0],
     cam: [15, 13, 15],
     file: "QNX OS 8.0 procnto (MsgSend / MsgReceive / MsgReply)",
-    metric: "0 untrusted bytecode instructions in ring 0",
-    summary: "Unlike Linux, QNX keeps City Hall tiny. Every driver and eBPF runtime runs in its own isolated user-space district connected only by microkernel message passing.",
+    metric: "0 untrusted QC bytecode instructions in ring 0",
+    summary: "The factory's central microkernel core. Unlike Linux, QC software never runs inside the power core - every station lives in its own isolated user-space building.",
   },
   client: {
-    name: "Untrusted App Tower",
-    role: "secpol type: untrusted_client_t (uid 1000)",
+    name: "Assembly Line Feed",
+    role: "Client: untrusted_client_t (uid 1000)",
     step: 6,
     pos: [-9.5, 0, 2.5],
     cam: [-14, 10, 12],
     file: "src/demo_targets/rt_control_loop.c (-b bypass test)",
-    metric: "Blocked on /dev/priv/sensor0 with kernel EPERM",
-    summary: "A normal or compromised application. It is allowed to connect only to /dev/sensor0. Any direct shortcut to /dev/priv/sensor0 hits the secpol dome.",
+    metric: "Direct shortcut blocked in kernel with EPERM",
+    summary: "Sends sensor readings and parts down the conveyor toward the Packing Bay. Every part must pass through the QC Inspection Gate first.",
   },
   bpfd: {
-    name: "qnx-bpfd Customs Fortress (Core 1)",
-    role: "secpol type: qnx_bpfd_t | SCHED_SPORADIC 8s",
+    name: "eBPF QC Inspection Gate (Core 1)",
+    role: "qnx-bpfd (qnx_bpfd_t) | SCHED_SPORADIC 8s",
     step: 3,
     pos: [-1.5, 0, 6.2],
     cam: [-2, 11, 17],
-    file: "src/bpfd/bpfd_main.c + src/vm/qnxbpf_vm.c",
-    metric: "1,168/1,168 VM checks | +6.22 us BPF delta | 31,251 live calls",
-    summary: "Mounts /dev/sensor0 (or any /dev/* via -p/-b). Runs the bounded static verifier (<=1,024 insns, forward jumps only) and W^X interpreter with SCHED_SPORADIC CPU caps.",
+    file: "src/bpfd/bpfd_main.c + bpf_progs/sensor_guard.bpf.c",
+    metric: "1,168/1,168 VM checks | +6.22 us QC check | 31,251 live parts",
+    summary: "Hot-swappable QC gate on /dev/sensor0. Runs verified clang -target bpf rules (<=1,024 insns, no loops) to catch bad parts and alert the Control Room without stopping the line.",
   },
   driver: {
-    name: "Sensor Driver Vault (/dev/priv/sensor0)",
-    role: "secpol type: sensor_drv_t | Fixed Prio 10r",
+    name: "Packing Bay (/dev/priv/sensor0)",
+    role: "Driver: sensor_drv_t | Fixed Prio 10r",
     step: 5,
     pos: [9.2, 0, 2.5],
     cam: [16, 10, 11],
     file: "src/demo_targets/sensor_backend.c (_NTO_CHF_FIXED_PRIORITY)",
     metric: "Direct read: 64.25 us | Fixed prio 10r (no prio leak)",
-    summary: "Surrounded by the QNX secpol Dome. Only qnx_bpfd_t has a channel-connect rule. _NTO_CHF_FIXED_PRIORITY prevents high-priority probe workers from boosting the driver.",
+    summary: "Protected behind the translucent QNX secpol Safety Fence. Only the QC Inspection Gate can enter; uninspected shortcuts are blocked by the kernel with EPERM.",
   },
   brakes: {
-    name: "1 kHz Brake & Steering Tower (Core 0)",
-    role: "secpol type: rt_ctrl_t | SCHED_FIFO 50f",
+    name: "1 kHz Safety Robot Arm (Core 0)",
+    role: "rt_control_loop (rt_ctrl_t) | SCHED_FIFO 50f",
     step: 7,
     pos: [0, 0, -9.2],
     cam: [8, 11, -18],
     file: "src/demo_targets/rt_control_loop.c (RUNMASK Core 0)",
     metric: "Verified on CPU:00 at prio 50f via QNX tracelogger",
-    summary: "Cruising at 110 km/h, this 1 kHz real-time loop cannot reboot or miss a beat. RUNMASK pins it to Core 0 while SCHED_SPORADIC caps eBPF probes on Core 1.",
+    summary: "Moves on a strict 1 ms real-time rhythm. Pinned to Core 0 via RUNMASK so heavy QC inspection floods on Core 1 never slow down the safety arm.",
   },
   shmem: {
-    name: "/dev/shmem Telemetry Spire",
-    role: "secpol type: qnxbpf_bridge_t | Seqlock SHM",
+    name: "Control Room Alert Tower",
+    role: "/dev/shmem/qnxbpf_maps | qnxbpf_bridge_t",
     step: 8,
     pos: [7.8, 0, -6.5],
     cam: [16, 10, -13],
     file: "src/bpfd/bpfd_shm.c + src/bpfd/qnxbpf_bridge.c",
-    metric: "21,472-byte /dev/shmem/qnxbpf_maps | 0 TSan data races",
-    summary: "Lock-free seqlock shared memory streams live BPF map counters, jitter histograms, and secpol audit events to QNX-BPF Studio and the bpftool-style CLI.",
+    metric: "21,472-byte lock-free seqlock SHM | 0 TSan races",
+    summary: "Receives live QC pass/reject counts, defective part alerts, and secpol breach alarms without ever locking or slowing down the factory floor.",
   },
 };
 
 const STORY_ACTS = [
   {
-    title: "Act 1 of 5 - The 1-Millisecond City (110 km/h)",
-    text: "An autonomous car is cruising at 110 km/h. Its 1 kHz Brake Tower (North, Core 0, 50f) must pulse every 1 ms. Unlike Linux, QNX keeps City Hall (procnto) tiny and isolates eBPF in user space.",
+    title: "Act 1 of 5 - Welcome to the QNX Smart Factory",
+    text: "Parts travel from the Assembly Line (West) through the eBPF QC Gate to the Packing Bay (East). Meanwhile, the 1 kHz Safety Robot Arm (North, Core 0) runs non-stop and cannot be rebooted.",
     focus: "procnto",
   },
   {
-    title: "Act 2 of 5 - Crisis 1: Phantom Sensor Spike (0x900)",
-    text: "A glitching sensor screams value=9999 into /dev/sensor0. You cannot reboot a moving car. Hot-attach sensor_guard.bpf.o in qnx-bpfd to drop bad frames in +6.22 us with zero driver rebuild.",
+    title: "Act 2 of 5 - Catching Defective Parts Without Stopping the Line",
+    text: "A faulty sensor sends a defective part (value=9999, 0x900). Instead of shutting down and rebuilding the driver, we hot-load sensor_guard.bpf.o into the QC Gate - it rejects the bad part in +6.22 us and alerts the Control Room.",
     focus: "bpfd",
   },
   {
-    title: "Act 3 of 5 - Crisis 2: Compromised App Bypass",
-    text: "A hijacked app (untrusted_client_t) tries to skip qnx-bpfd and open /dev/priv/sensor0 directly. Watch it slam into the QNX secpol Dome and bounce back with kernel EPERM.",
+    title: "Act 3 of 5 - Blocking Uninspected Shortcuts (secpol)",
+    text: "What if a buggy station tries to bypass QC and push parts straight to the Packing Bay (/dev/priv/sensor0)? The QNX secpol Safety Fence blocks it in the kernel with EPERM and alerts the Control Room.",
     focus: "driver",
   },
   {
-    title: "Act 4 of 5 - Crisis 3: Runaway Probe Flood (31,251 Calls)",
-    text: "A heavy stress_probe floods Core 1. QNX SCHED_SPORADIC (15ms/100ms) throttles workers to 8s, RUNMASK isolates Core 0, and _NTO_CHF_FIXED_PRIORITY keeps the driver at 10r. The Brake Tower stays steady.",
+    title: "Act 4 of 5 - Protecting the Safety Arm Under Heavy QC Load",
+    text: "A heavy inspection flood (31,251 checks) hits Core 1. QNX SCHED_SPORADIC (15ms/100ms) throttles QC workers to priority 8s and RUNMASK isolates Core 0, so the 1 kHz Safety Arm never misses a beat.",
     focus: "brakes",
   },
   {
-    title: "Act 5 of 5 - Live Glass-Box Telemetry & Chaos Drill",
-    text: "Inject EIO faults with chaos_fault.bpf.o to test brake recovery live, while /dev/shmem streams zero-lock telemetry to Studio. Click any building or switch to the 8-Step Text Codelab to build it yourself.",
+    title: "Act 5 of 5 - Live Fault Drills & Control Room Alerts",
+    text: "Use chaos_fault.bpf.o to inject simulated EIO jams and test factory recovery live, while /dev/shmem streams every alert to QNX-BPF Studio. Flip to Text Codelab anytime to build it yourself.",
     focus: "shmem",
   },
 ];
@@ -293,7 +293,7 @@ export function initQnxCity(container, callbacks) {
   hallCrown.rotation.x = Math.PI / 2;
   hallCrown.position.y = 3.25;
   procntoGroup.add(hallCrown);
-  const procntoLbl = makeLabelSprite("procnto Microkernel", "QNX 8.0 City Hall", "#38bdf8");
+  const procntoLbl = makeLabelSprite("Factory Power Core", "QNX 8.0 procnto", "#38bdf8");
   procntoLbl.position.set(0, 4.9, 0);
   procntoGroup.add(procntoLbl);
   tagBuilding(procntoGroup, "procnto");
@@ -313,7 +313,7 @@ export function initQnxCity(container, callbacks) {
   );
   cRoof.position.y = 3.8;
   clientGroup.add(cRoof);
-  const clientLbl = makeLabelSprite("Untrusted Client", "untrusted_client_t", "#fbbf24");
+  const clientLbl = makeLabelSprite("Assembly Line Feed", "untrusted_client_t", "#fbbf24");
   clientLbl.position.set(0, 5.2, 0);
   clientGroup.add(clientLbl);
   tagBuilding(clientGroup, "client");
@@ -337,7 +337,7 @@ export function initQnxCity(container, callbacks) {
   const budgetBar = new THREE.Mesh(new THREE.BoxGeometry(0.6, 2.4, 0.6), budgetMat);
   budgetBar.position.set(2.8, 1.2, 0);
   bpfdGroup.add(budgetBar);
-  const bpfdLbl = makeLabelSprite("qnx-bpfd (Core 1)", "Verifier + W^X eBPF VM", "#2dd4bf");
+  const bpfdLbl = makeLabelSprite("eBPF QC Gate (Core 1)", "qnx-bpfd | Verifier + VM", "#2dd4bf");
   bpfdLbl.position.set(0, 4.9, 0);
   bpfdGroup.add(bpfdLbl);
   tagBuilding(bpfdGroup, "bpfd");
@@ -370,7 +370,7 @@ export function initQnxCity(container, callbacks) {
   );
   secpolWire.position.y = 0.05;
   driverGroup.add(secpolWire);
-  const driverLbl = makeLabelSprite("/dev/priv/sensor0", "secpol Dome | prio 10r", "#38bdf8");
+  const driverLbl = makeLabelSprite("Packing Bay (/dev/priv)", "secpol Fence | prio 10r", "#38bdf8");
   driverLbl.position.set(0, 4.5, 0);
   driverGroup.add(driverLbl);
   tagBuilding(driverGroup, "driver");
@@ -393,7 +393,7 @@ export function initQnxCity(container, callbacks) {
   pulseRing.rotation.x = -Math.PI / 2;
   pulseRing.position.y = 0.14;
   brakeGroup.add(pulseRing);
-  const brakeLbl = makeLabelSprite("1 kHz Brake Loop (Core 0)", "SCHED_FIFO 50f | 110 km/h", "#34d399");
+  const brakeLbl = makeLabelSprite("1 kHz Safety Arm (Core 0)", "SCHED_FIFO 50f", "#34d399");
   brakeLbl.position.set(0, 7.2, 0);
   brakeGroup.add(brakeLbl);
   tagBuilding(brakeGroup, "brakes");
@@ -413,7 +413,7 @@ export function initQnxCity(container, callbacks) {
   );
   spire.position.y = 3.5;
   shmemGroup.add(spire);
-  const shmemLbl = makeLabelSprite("/dev/shmem Telemetry", "Seqlock -> Studio & CLI", "#a78bfa");
+  const shmemLbl = makeLabelSprite("Control Room Alerts", "/dev/shmem -> Studio", "#a78bfa");
   shmemLbl.position.set(0, 5.7, 0);
   shmemGroup.add(shmemLbl);
   tagBuilding(shmemGroup, "shmem");
@@ -496,7 +496,7 @@ export function initQnxCity(container, callbacks) {
       () => {
         state.stats.passed += 1;
         spawnPacket([new THREE.Vector3(-1.5, 0.8, 6.2), new THREE.Vector3(7.8, 1.4, -6.5)], 0x38bdf8, 2.8);
-        emitLog("Safe frame (0x100, val=500): PASSED sensor_guard (+6.22 us) -> /dev/priv/sensor0 (16B).", "ok");
+        emitLog("Good part (0x100, val=500): PASSED eBPF QC Gate (+6.22 us) -> Packing Bay!", "ok");
       }
     );
   }
@@ -511,7 +511,7 @@ export function initQnxCity(container, callbacks) {
           state.stats.dropped += 1;
           spawnShockwave(-1.5, 0.2, 6.2, 0xf59e0b);
           spawnPacket([new THREE.Vector3(-1.5, 0.9, 6.2), new THREE.Vector3(7.8, 1.4, -6.5)], 0xf59e0b, 2.8);
-          emitLog("Phantom spike (0x900, val=9999): DROPPED inside qnx-bpfd (errno=13). Driver untouched!", "warn");
+          emitLog("QC ALERT! Defective part (0x900, val=9999) REJECTED at QC Gate (errno=13) -> Alert sent to Control Room!", "warn");
         }
       );
     } else {
@@ -538,7 +538,7 @@ export function initQnxCity(container, callbacks) {
         setTimeout(() => { secpolDomeMat.color.setHex(0x38bdf8); secpolDomeMat.opacity = 0.24; }, 450);
         spawnShockwave(6.3, 0.25, 2.5, 0xef4444);
         spawnPacket([new THREE.Vector3(6.2, 0.6, 2.5), new THREE.Vector3(-8.5, 0.6, 2.5)], 0xef4444, 3.2);
-        emitLog("SECPOL EPERM: untrusted_client_t -> /dev/priv/sensor0 blocked in QNX kernel (Operation not permitted)!", "err");
+        emitLog("SECURITY ALERT (EPERM): Station tried to bypass QC Gate -> Blocked by QNX secpol Safety Fence!", "err");
       }
     );
   }
@@ -552,7 +552,7 @@ export function initQnxCity(container, callbacks) {
         state.stats.eio += 1;
         spawnShockwave(-1.5, 0.2, 6.2, 0xa855f7);
         spawnPacket([new THREE.Vector3(-1.5, 0.7, 6.2), new THREE.Vector3(-9.5, 0.7, 2.5)], 0xa855f7, 2.6);
-        emitLog("chaos_fault.bpf.o injected EIO (errno=5) on 5th write - live failover tested with zero driver edits!", "warn");
+        emitLog("FAULT DRILL: chaos_fault.bpf.o injected EIO (errno=5) to test jam recovery without stopping the line!", "warn");
       }
     );
   }
@@ -588,13 +588,13 @@ export function initQnxCity(container, callbacks) {
       brakeBeaconMat.color.setHex(0xef4444);
       brakeBeaconMat.emissive.setHex(0xef4444);
       pulseRingMat.color.setHex(0xef4444);
-      emitLog("LINUX RING-0 COMPARISON: eBPF bug triggered KERNEL PANIC! 1 kHz Brake Tower flatlined at 110 km/h.", "err");
+      emitLog("LINUX RING-0 COMPARISON: QC bug triggered KERNEL PANIC! Entire factory & Safety Arm blacked out.", "err");
     } else {
       applyTheme(state.theme);
       brakeBeaconMat.color.setHex(0x10b981);
       brakeBeaconMat.emissive.setHex(0x10b981);
       pulseRingMat.color.setHex(0x10b981);
-      emitLog("Restored QNX OS 8.0 Microkernel: eBPF isolated in qnx-bpfd user space, 1 kHz Brake Tower healthy!", "ok");
+      emitLog("Restored QNX OS 8.0 Factory: QC isolated in user space, 1 kHz Safety Arm running smoothly!", "ok");
     }
     return state.linuxPanic;
   }

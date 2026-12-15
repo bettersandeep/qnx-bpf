@@ -50,14 +50,14 @@ const BUILDINGS = {
     summary: "Walled off by the QNX secpol laser fence. Only qnx_bpfd_t has a channel-connect rule. Any station trying to skip QC is stopped in the kernel with EPERM.",
   },
   brakes: {
-    name: "1 kHz Safety Robot Arm (Core 0)",
-    role: "rt_control_loop (rt_ctrl_t) | SCHED_FIFO 50f",
+    name: "Fast Safety Robot Arm (Core 0)",
+    role: "1,000 moves/sec | rt_control_loop (SCHED_FIFO 50f)",
     step: 7,
     pos: [-1.5, 0, -8.5],
     cam: [7, 10.5, -17.5],
     file: "src/demo_targets/rt_control_loop.c (RUNMASK Core 0)",
     metric: "Verified on CPU:00 at prio 50f via QNX tracelogger",
-    summary: "High-speed robotic arm moving on a strict 1 ms schedule. Pinned to Core 0 via RUNMASK so heavy QC inspection floods on Core 1 never slow it down.",
+    summary: "A precision robotic arm that checks its position 1,000 times every second. QNX gives it its own dedicated CPU core (Core 0) so busy QC inspection on Core 1 never slows it down.",
   },
   shmem: {
     name: "Control Room Alert Tower",
@@ -88,8 +88,8 @@ const STORY_ACTS = [
     focus: "driver",
   },
   {
-    title: "Step 3: Keeping the 1 kHz Robot Arm Safe Under QC Flood",
-    text: "When 31,251 heavy QC checks flood Core 1, QNX SCHED_SPORADIC (15ms/100ms) throttles QC workers to priority 8s and RUNMASK pins the 1 kHz Safety Robot Arm to Core 0 (50f). The arm never misses a beat.",
+    title: "Step 3: Keeping the Robot Arm Fast Under Heavy QC Traffic",
+    text: "When 31,251 heavy QC inspections flood Core 1, QNX puts a CPU speed limit (SCHED_SPORADIC) on the QC workers and keeps the Safety Robot Arm on its own core (Core 0). The arm never slows down.",
     focus: "brakes",
   },
   {
@@ -511,7 +511,7 @@ export function initQnxCity(container, callbacks) {
   pulseRing.rotation.x = -Math.PI / 2;
   pulseRing.position.y = 0.12;
   brakeGroup.add(pulseRing);
-  const rLbl = makeLabelSprite("1 kHz Safety Robot Arm", "Core 0 | SCHED_FIFO 50f", "#34d399");
+  const rLbl = makeLabelSprite("Safety Robot Arm (Core 0)", "1,000 checks/sec | Priority 50", "#34d399");
   rLbl.position.set(0, 5.6, 0);
   brakeGroup.add(rLbl);
   tagBuilding(brakeGroup, "brakes");

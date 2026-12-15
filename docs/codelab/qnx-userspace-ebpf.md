@@ -19,11 +19,22 @@ On a hard real-time microkernel like QNX OS 8.0, device drivers already run as i
 Every client reaches a driver through kernel-mediated message passing (`MsgSendv` and `MsgReceive`).
 
 In this codelab, you use that microkernel architecture to run verified `clang -target bpf` filters in user space without touching the QNX kernel.
-Unlike standalone `uBPF` ports (such as `qnx/codelabs#119`), `qnx-bpf` ships four integrated capabilities:
-1. A self-contained W^X-safe C11 eBPF VM wired into a `secpol`-enforced QNX resource manager (`qnx-bpfd`), including `-O` stock-driver overlay mode (verified live on `/dev/random` with zero driver changes).
-2. A live QNX 8.0 kernel-trace consumer (`qnx-bpf-trace`) that attaches to `TraceEvent(_NTO_TRACE_LOGGER_ATTACH / _NTO_TRACE_WAITBUFFER_CPU)`, executes verified BPF probes on live kernel events, and writes `.kev` flight-recorder snapshots.
-3. Hard real-time isolation using `SCHED_SPORADIC` and `ThreadCtl(_NTO_TCTL_RUNMASK)` on Core 1 so the Core 0 control loop keeps running untouched.
-4. Lock-free `/dev/shmem` telemetry maps and a Verified QNX 8.0 Replay Studio.
+Unlike standalone bytecode demos or single-filter examples, `qnx-bpf` ships four integrated capabilities:
+1. A self-contained W^X-safe C11 eBPF VM wired into a `secpol`-enforced QNX resource manager (`qnx-bpfd`).
+2. Stock driver interposition: `qnx-bpfd -O -p /dev/random` overlays the stock QNX 8.0 `/dev/random` driver with `_RESMGR_FLAG_BEFORE` and filters real reads with zero driver changes.
+3. A live QNX 8.0 kernel-trace consumer (`qnx-bpf-trace`) that attaches to `TraceEvent(_NTO_TRACE_LOGGER_ATTACH / _NTO_TRACE_ALLOCBUFFER / _NTO_TRACE_WAITBUFFER_CPU)`, runs verified BPF probes on live kernel events, and writes `.kev` flight-recorder snapshots that the stock `traceprinter` decodes.
+4. Hard real-time isolation using `SCHED_SPORADIC` and `ThreadCtl(_NTO_TCTL_RUNMASK)` on Core 1, plus lock-free `/dev/shmem` telemetry maps and a Verified QNX 8.0 Replay Studio.
+
+Every number in this codelab comes from a recorded run on `QNX noname 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64` (QEMU `-smp 2`):
+
+| Proof | Recorded result | Evidence file |
+|---|---|---|
+| VM and verifier suite | 1,168 checks, 0 failed | `evidence/qnx800-live-trace.txt` |
+| Mediated read cost | +6.22 us per read (eBPF VM delta) | `evidence/qnx800-qemu-verification.txt` |
+| secpol bypass test | Direct open fails with `EPERM` | `evidence/qnx800-qemu-verification.txt` |
+| Live kernel trace | 8,080 live events from 8 kernel buffers, `rc=0` | `evidence/qnx800-live-trace.txt` |
+| Flight recorder | `.kev` of 2,022 events (35,059 bytes), 1,957 `traceprinter` lines, `rc=0` | `evidence/qnx800-live-trace.txt` |
+| Stock `/dev/random` overlay | 64 real random bytes, 4 of 4 BPF calls passed | `evidence/qnx800-stock-driver.txt` |
 
 ![Linux Ring-0 eBPF vs QNX OS 8.0 Microkernel-Isolated Userspace eBPF](01-microkernel-ebpf-architecture.svg)
 
@@ -33,11 +44,15 @@ Unlike standalone `uBPF` ports (such as `qnx/codelabs#119`), `qnx-bpf` ships fou
 - How to build a mediating QNX resource manager (`resmgr_attach`, `iofunc_*`, `ChannelCreate(_NTO_CHF_FIXED_PRIORITY)`) that proxies custom or stock `/dev/*` devices (`-O` overlay mode with `_RESMGR_FLAG_BEFORE`).
 - How to enforce mandatory zero-bypass mediation using QNX 8.0 `secpol` (`secpolcompile`, `secpolpush`, `on -T`), returning kernel `EPERM` on direct bypass attempts.
 - How to isolate eBPF probe CPU usage on QNX OS 8.0 using `SCHED_SPORADIC` and `ThreadCtl(_NTO_TCTL_RUNMASK)` (replacing discontinued `SCHED_APS`).
-- How to attach `qnx-bpf-trace` to live QNX 8.0 kernel trace buffers (`TraceEvent`), compute live latency histograms, and dump `.kev` flight-recorder snapshots.
+- How to interpose a verified filter in front of a stock QNX 8.0 driver (`/dev/random`) with `qnx-bpfd -O` and `_RESMGR_FLAG_BEFORE`.
+- How to attach `qnx-bpf-trace` to live QNX 8.0 kernel trace buffers (`TraceEvent`), compute live latency histograms, and dump `.kev` flight-recorder snapshots that the stock `traceprinter` decodes.
 - How to stream lock-free telemetry over `/dev/shmem` using a sequence counter and verify CPU core pinning with `tracelogger` and `traceprinter`.
 
 <aside class="positive">
-<strong>Try it in your browser first:</strong> You can explore the interactive web edition of this codelab (including live Verifier and secpol sandboxes) at <a href="https://qnx-bpf.bettersandeep.com/">qnx-bpf.bettersandeep.com</a>, or inspect 5 real QNX OS 8.0 recorded captures in the <a href="https://qnx-bpf.bettersandeep.com/studio/">Live Verified Replay Studio</a>.
+<strong>Try it in your browser first:</strong> Open the interactive 3D + Text web edition of this codelab at <a href="https://qnx-bpf.bettersandeep.com/">https://qnx-bpf.bettersandeep.com/</a>.
+The 3D QNX-BPF City shows secpol mediation, <code>SCHED_SPORADIC</code> isolation, the live kernel-trace stream, and the stock <code>/dev/random</code> overlay with the recorded QNX 8.0 numbers.
+The Text view has live Verifier and secpol sandboxes.
+You can also inspect 5 real QNX OS 8.0 recorded captures in the <a href="https://qnx-bpf.bettersandeep.com/studio/">Live Verified Replay Studio</a>.
 </aside>
 
 ## Prerequisites, Cross-Compile, and QNX 8.0 QEMU Boot
@@ -45,8 +60,13 @@ Duration: 12:00
 
 ### What you need
 - **QNX Software Development Platform (SDP) 8.0** (free non-commercial license via [QNX Everywhere](https://qnx.software/en/developers/get-started/qnx-everywhere)), providing `qcc` 12.2.0, `secpolcompile`, `mkqnximage`, `tracelogger`, and `traceprinter`.
-- **LLVM Clang with the `bpf` backend** (Clang 16+ on Linux or Homebrew LLVM on macOS).
-- **CMake 3.16+**, **Python 3.9+**, and **QEMU `x86_64`** (or a **Raspberry Pi 5** for `aarch64le`).
+- **LLVM Clang with the `bpf` backend** (Clang 16+ on Linux or Homebrew LLVM on macOS; the recorded runs used Ubuntu clang 18.1.3).
+- **CMake 3.16+**, **Python 3.9+**, and **QEMU `x86_64`** with at least 2 virtual CPUs (or a **Raspberry Pi 5** for `aarch64le`).
+
+<aside class="negative">
+<strong>Hardware status:</strong> The <code>aarch64le</code> binaries cross-compile with <code>QCC 12.2.0</code> and 0 warnings.
+All runtime proofs in this codelab were recorded on QNX OS 8.0 <code>x86_64</code> QEMU, not on physical Raspberry Pi 5 hardware.
+</aside>
 
 <aside class="negative">
 <strong>Apple Clang warning:</strong> macOS system <code>clang</code> does not include the <code>bpf</code> backend.
@@ -65,7 +85,7 @@ command -v secpolcompile mkqnximage qemu-system-x86_64
 ```
 
 ### Clone and cross-compile for QNX OS 8.0
-Clone the repository and cross-compile all 7 CMake targets (5 QNX executables plus 2 static libraries: `libqnxbpf_vm.a` and `libbpfd_shm.a`) with zero warnings:
+Clone the repository and cross-compile all 8 CMake targets (6 QNX executables plus 2 static libraries: `libqnxbpf_vm.a` and `libbpfd_shm.a`) with zero warnings:
 
 ```bash
 git clone https://github.com/bettersandeep/qnx-bpf.git
@@ -84,17 +104,18 @@ cmake -S . -B build-qnx-aarch64le \
 cmake --build build-qnx-aarch64le -j4
 ```
 
-Verify the 5 QNX `x86_64` executables:
+Verify the 6 QNX `x86_64` executables:
 
 ```bash
 ls -lh build-qnx-x86_64/src/bpfd/qnx-bpfd \
+       build-qnx-x86_64/src/bpfd/qnx-bpf-trace \
        build-qnx-x86_64/src/bpfd/qnxbpf-bridge \
        build-qnx-x86_64/src/demo_targets/sensor_backend \
        build-qnx-x86_64/src/demo_targets/rt_control_loop \
        build-qnx-x86_64/tests/vm/test_qnxbpf_vm
 ```
 
-Expected sizes (built with `QCC 12.2.0`):
+Recorded sizes for the 5 original executables (built with `QCC 12.2.0`; `qnx-bpf-trace` must also be present):
 
 ```text
 52K build-qnx-x86_64/src/bpfd/qnx-bpfd
@@ -104,11 +125,31 @@ Expected sizes (built with `QCC 12.2.0`):
 63K build-qnx-x86_64/tests/vm/test_qnxbpf_vm
 ```
 
+Compile every eBPF program in `bpf_progs/` (including the 3 kernel-trace probes) with `clang -O2 -target bpf`:
+
+```bash
+make -C bpf_progs all
+ls bpf_progs/*.bpf.o
+```
+
 ### Boot QNX OS 8.0 QEMU and start the target stack
-Use the bundled 1-command helper script to bake all binaries into `/data/qnxbpf/` inside a QNX 8.0 QEMU image and boot with port `8765` forwarded to `127.0.0.1:8765`:
+Use the bundled 1-command helper script to bake the core binaries into `/data/qnxbpf/` inside a QNX 8.0 QEMU image and boot with port `8765` forwarded to `127.0.0.1:8765`:
 
 ```bash
 ./scripts/qnx8-qemu-demo.sh
+```
+
+The helper script stages `sensor_backend`, `qnx-bpfd`, `rt_control_loop`, `qnxbpf-bridge`, `test_qnxbpf_vm`, and `secpol.bin`.
+It does not stage the kernel-trace files yet.
+Before the live kernel-trace step, copy `qnx-bpf-trace`, the 3 trace probes, and the stock SDP `traceprinter` to `/data/qnxbpf/` on the target (for example with `scp`, or add them to the script's file list):
+
+```bash
+scp build-qnx-x86_64/src/bpfd/qnx-bpf-trace \
+    bpf_progs/ipc_trace_hist.bpf.o \
+    bpf_progs/ipc_reply_hist.bpf.o \
+    bpf_progs/flight_trigger.bpf.o \
+    "$QNX_TARGET/x86_64/usr/bin/traceprinter" \
+    root@<TARGET_IP>:/data/qnxbpf/
 ```
 
 Inside the QNX OS 8.0 QEMU console, start all four services before running any host CLI commands:
@@ -458,7 +499,304 @@ Notice all three proofs in one capture:
 QEMU proves functional <code>SCHED_SPORADIC</code> throttling (<code>8s</code> in <code>pidin</code>), <code>RUNMASK</code> CPU separation (<code>CPU:00</code> vs <code>CPU:01</code> in <code>tracelogger</code>), stats reset, and 31,251 live BPF calls; deploy the cross-compiled <code>aarch64le</code> binaries on bare-metal Raspberry Pi 5 hardware for sub-100 us hard-RT jitter measurements.
 </aside>
 
-## Lock-Free `/dev/shmem` Telemetry, Studio, and Troubleshooting
+## Interposing a Stock QNX 8.0 Driver (`/dev/random`) with Zero Driver Changes
+Duration: 10:00
+
+Private-path mediation needs a driver that you can move to `/dev/priv/*`.
+A stock QNX 8.0 driver such as `/dev/random` already owns its public path, and you cannot rebuild it.
+`qnx-bpfd -O` (overlay mode) interposes on that driver without changing it.
+
+### How overlay mode works
+In `src/bpfd/bpfd_main.c`, overlay mode runs two calls in a fixed order:
+
+1. `qnx-bpfd` opens the stock `/dev/random` **before** it attaches, so its backend file descriptor connects to the real driver and never to itself.
+2. `qnx-bpfd` calls `resmgr_attach(..., _RESMGR_FLAG_BEFORE)` on the same path.
+   The QNX path manager now resolves new opens of `/dev/random` to `qnx-bpfd` first.
+
+Every new client read goes through the verified BPF program, and `qnx-bpfd` forwards it to the stock driver on its saved descriptor.
+
+### Attach a filter to stock `/dev/random`
+Stop any running `qnx-bpfd` and `qnxbpf-bridge` instances first, because the overlay instance also serves `/dev/qnx-bpf`.
+Record the stock device node, then start the overlay and the bridge on the QNX OS 8.0 target:
+
+```bash
+slay -f qnx-bpfd qnxbpf-bridge
+ls -l /dev/random
+/data/qnxbpf/qnx-bpfd -O -p /dev/random &
+/data/qnxbpf/qnxbpf-bridge -l 0.0.0.0 -p 8765 &
+```
+
+On the host, attach the same `sensor_guard.bpf.o` from the earlier step to `/dev/random`:
+
+```bash
+python3 cli/qnxbpf.py attach --bridge http://127.0.0.1:8765 --prog /tmp/sensor_guard.bpf.o --target /dev/random
+```
+
+On the target, read 64 bytes as 4 reads of 16 bytes, then check the live counters from the host:
+
+```bash
+# QNX target:
+dd if=/dev/random bs=16 count=4 2>/tmp/dd.err | od -tx1; cat /tmp/dd.err
+
+# Host:
+python3 cli/qnxbpf.py status --bridge http://127.0.0.1:8765
+```
+
+Verified output from real QNX OS 8.0 (`evidence/qnx800-stock-driver.txt`; the bridge start line is skipped):
+
+```text
+# ls -l /dev/random
+crw-rw-r--  1 root root 0,   1 2026-12-15 14:45 /dev/random
+
+# /data/qnxbpf/qnx-bpfd -O -p /dev/random &
+qnx-bpfd: serving /dev/qnx-bpf and /dev/random (overlay BEFORE /dev/random)
+
+$ python3 cli/qnxbpf.py attach --bridge http://127.0.0.1:8765 --prog /tmp/sensor_guard.bpf.o --target /dev/random
+Attached sensor_guard to /dev/random (interpreter), program ID 0
+
+# dd if=/dev/random bs=16 count=4 2>/tmp/dd.err | od -tx1; cat /tmp/dd.err
+0000000 d7 8c 71 5a 0d 7f 4e 7c ad af 68 a7 a1 59 e9 dd
+0000020 2b 79 e4 77 be 7e 72 f9 5e 25 28 a0 d5 45 61 c7
+0000040 0a 91 8d a4 e2 f0 a7 f5 98 05 8d d4 64 83 ee a0
+0000060 81 28 bf 67 70 1a 1b 25 4a 3c 5d 7d ea b6 74 cf
+0000100
+4+0 records in
+4+0 records out
+64 bytes (64 B) copied, 0.041 s, 1.5 K/s
+
+$ python3 cli/qnxbpf.py status --bridge http://127.0.0.1:8765
+Programs
+  ID  NAME          TARGET       MODE         INSNS  CALLS  PASS  DROP  INJECT  MAX CYCLES
+  --  ------------  -----------  -----------  -----  -----  ----  ----  ------  ----------
+  0   sensor_guard  /dev/random  interpreter  36     4      4     0     0       4165125
+
+Maps (/dev/shmem/qnxbpf_maps)
+  SLOT  VALUE  USE
+  ----  -----  -------------
+  0     4      frames passed
+```
+
+Notice three facts in this capture:
+1. The client gets 64 real random bytes from the stock driver, so the overlay is transparent.
+2. `CALLS=4` and `PASS=4` match the 4 reads of 16 bytes: the VM ran once on each read.
+3. Map slot 0 is `4` because `sensor_guard` passes reads that are not 8-byte writes and increments `QNXBPF_MAP_PASSED`.
+
+<aside class="negative">
+<strong>Overlay mode is not zero-bypass mediation:</strong> <code>_RESMGR_FLAG_BEFORE</code> only catches new opens after <code>qnx-bpfd</code> attaches.
+A client that already holds a descriptor, or that connects to the driver's channel directly, skips the filter.
+Use overlay mode to observe and filter stock drivers that you cannot move.
+Use private-path mediation plus <code>secpol</code> when you need a guarantee that no client can go around the filter.
+</aside>
+
+When you are done, stop the overlay instance and restart the default stack:
+
+```bash
+slay -f qnx-bpfd qnxbpf-bridge
+/data/qnxbpf/qnx-bpfd &
+/data/qnxbpf/qnxbpf-bridge -l 0.0.0.0 -p 8765 &
+```
+
+## Live QNX 8.0 Kernel-Trace eBPF and the `.kev` Flight Recorder
+Duration: 15:00
+
+Linux users run `bpftrace` to attach small programs to kernel events.
+QNX OS 8.0 already records kernel events (thread state changes, kernel calls, message passing, interrupts) into trace buffers in the instrumented microkernel.
+`qnx-bpf-trace` consumes those buffers live and runs a verified BPF program on every event, in user space, with no kernel changes.
+
+### How `qnx-bpf-trace` works
+`src/bpfd/trace_consumer.c` does five things:
+
+1. It verifies the `.bpf.o` probe with the same static verifier as `qnx-bpfd` and runs it in the W^X interpreter.
+2. It pins itself to Core 1 with `ThreadCtl(_NTO_TCTL_RUNMASK)` and runs under `SCHED_SPORADIC` (15 ms budget per 100 ms period, low priority 8), so a busy probe cannot starve Core 0.
+3. It attaches to the kernel trace ring with `TraceEvent(_NTO_TRACE_LOGGER_ATTACH)` and `_NTO_TRACE_ALLOCBUFFER`, then waits for full buffers with `_NTO_TRACE_WAITBUFFER_CPU`.
+4. For each 16-byte kernel event, it fills a `qnxbpf_trace_rec` (event class, event id, CPU, data words) and calls the probe.
+   Probes update the same lock-free `/dev/shmem/qnxbpf_maps` as `qnx-bpfd`.
+5. It keeps the last kernel buffers in a memory ring.
+   When a probe returns `QNXBPF_ACTION_DROP`, it writes that ring to disk as a `.kev` file with a standard QNX trace header, so the stock `traceprinter` can decode it.
+
+Usage:
+
+```text
+qnx-bpf-trace -p <probe.bpf.o> [-s seconds] [-o flight-dump.kev]
+```
+
+<aside class="negative">
+<strong>One trace logger at a time:</strong> <code>qnx-bpf-trace</code> attaches as the kernel trace logger.
+Stop <code>tracelogger</code> before you start it, and do not run two <code>qnx-bpf-trace</code> instances together.
+</aside>
+
+### Probe 1: count live kernel events (`ipc_trace_hist.bpf.c`, 24 insns)
+This probe counts all events, then splits them by class (message passing, thread, kernel call) and by CPU into map slots 40 to 45:
+
+```c
+uint64_t ipc_trace_hist(struct qnxbpf_ctx *ctx)
+{
+    struct qnxbpf_trace_rec rec;
+
+    if (ctx->payload_len < sizeof(rec)) {
+        return QNXBPF_ACTION_PASS;
+    }
+
+    __builtin_memcpy(&rec, ctx->payload, sizeof(rec));
+    qnxbpf_map_inc(QNXBPF_MAP_TRACE_TOTAL, 1);
+
+    if (rec.ev_class == QNXBPF_TRACE_CLASS_COMM) {
+        qnxbpf_map_inc(QNXBPF_MAP_TRACE_COMM, 1);
+    } else if (rec.ev_class == QNXBPF_TRACE_CLASS_THREAD) {
+        qnxbpf_map_inc(QNXBPF_MAP_TRACE_THREAD, 1);
+    } else if (rec.ev_class == QNXBPF_TRACE_CLASS_KERCALL) {
+        qnxbpf_map_inc(QNXBPF_MAP_TRACE_KERCALL, 1);
+    }
+
+    if (rec.cpu == 0U) {
+        qnxbpf_map_inc(QNXBPF_MAP_TRACE_CPU0, 1);
+    } else {
+        qnxbpf_map_inc(QNXBPF_MAP_TRACE_CPU1, 1);
+    }
+
+    return QNXBPF_ACTION_PASS;
+}
+```
+
+Run it for 2 seconds on the QNX OS 8.0 target:
+
+```bash
+/data/qnxbpf/qnx-bpf-trace -p /data/qnxbpf/ipc_trace_hist.bpf.o -s 2; echo rc=$?
+```
+
+Verbatim verified output (`evidence/qnx800-live-trace.txt`):
+
+```text
+qnx-bpf-trace: verified /data/qnxbpf/ipc_trace_hist.bpf.o (24 insns, W^X interpreter)
+qnx-bpf-trace: kernel delivered buf_idx=0 (cpu=0, num_events=1011)
+qnx-bpf-trace: kernel delivered buf_idx=1 (cpu=0, num_events=1011)
+qnx-bpf-trace: consumed 8 kernel buffers, 8080 live events, 0 triggers
+qnx-bpf-trace: /dev/shmem maps: total=8080 comm=519 thread=3992 kercall=2524 cpu0=4039 cpu1=4041 triggers=0
+rc=0
+```
+
+The probe saw 8,080 live kernel events in 2 seconds, split almost evenly across CPU 0 (4,039) and CPU 1 (4,041).
+
+### Probe 2: live log2 inter-event latency histogram (`ipc_reply_hist.bpf.c`, 55 insns)
+This probe stores the previous event timestamp in map slot 47, computes the delta to the current event, and increments one of 16 log2 buckets (slots 16 to 31).
+It finds the bucket with 4 fixed compare-and-shift steps instead of a loop, so the verifier accepts it as forward-only code:
+
+```c
+    delta = now_ts - prev_ts;
+    if (delta > 0xFFFFU) {
+        delta = 0xFFFFU;
+    }
+    if (delta >= 256U) { bucket += 8U; delta >>= 8; }
+    if (delta >= 16U)  { bucket += 4U; delta >>= 4; }
+    if (delta >= 4U)   { bucket += 2U; delta >>= 2; }
+    if (delta >= 2U)   { bucket += 1U; }
+
+    qnxbpf_map_inc(QNXBPF_MAP_LATENCY_BASE + bucket, 1);
+```
+
+```bash
+/data/qnxbpf/qnx-bpf-trace -p /data/qnxbpf/ipc_reply_hist.bpf.o -s 2; echo rc=$?
+```
+
+Verified output (excerpt from `evidence/qnx800-live-trace.txt`; the 2 `kernel delivered` lines are skipped):
+
+```text
+qnx-bpf-trace: verified /data/qnxbpf/ipc_reply_hist.bpf.o (55 insns, W^X interpreter)
+qnx-bpf-trace: consumed 8 kernel buffers, 8079 live events, 0 triggers
+qnx-bpf-trace: /dev/shmem latency hist[0..15]: b0=0 b1=0 b2=0 b3=0 b4=0 b5=0 b6=0 b7=1 b8=87 b9=317 b10=471 b11=1654 b12=1612 b13=1135 b14=498 b15=940
+rc=0
+```
+
+Bucket `bN` counts deltas from `2^N` to `2^(N+1) - 1` trace clock cycles.
+Bucket 15 also holds every delta that is larger than `0xFFFF` cycles, because the probe clamps it.
+
+### Probe 3: flight recorder trigger (`flight_trigger.bpf.c`, 29 insns)
+This probe counts message-passing (COMM) events.
+When the count reaches 20, it fires once: it increments the trigger slot, logs the event, and returns `QNXBPF_ACTION_DROP`, which tells `qnx-bpf-trace` to dump its buffer ring:
+
+```c
+#define TRIGGER_IPC_THRESHOLD 20U
+
+    if (rec.ev_class == QNXBPF_TRACE_CLASS_COMM) {
+        uint64_t comm_count = qnxbpf_map_inc(QNXBPF_MAP_TRACE_COMM, 1);
+        if (comm_count >= TRIGGER_IPC_THRESHOLD &&
+            qnxbpf_map_lookup(QNXBPF_MAP_TRACE_TRIGGERS) == 0) {
+            qnxbpf_map_inc(QNXBPF_MAP_TRACE_TRIGGERS, 1);
+            qnxbpf_log_event(QNXBPF_ACTION_DROP, rec.ev_id, comm_count);
+            return QNXBPF_ACTION_DROP;
+        }
+    }
+```
+
+Run it with `-o`, then decode the dump with the stock SDP `traceprinter`:
+
+```bash
+/data/qnxbpf/qnx-bpf-trace -p /data/qnxbpf/flight_trigger.bpf.o -s 2 -o /tmp/qnxbpf-flight.kev; echo rc=$?
+ls -lh /tmp/qnxbpf-flight.kev
+/data/qnxbpf/traceprinter -f /tmp/qnxbpf-flight.kev > /tmp/tp.out 2>&1; echo rc=$?; wc -l /tmp/tp.out; head -n 40 /tmp/tp.out
+```
+
+Verified output (excerpt from `evidence/qnx800-live-trace.txt`; `...` marks skipped lines, and some header and event lines are skipped):
+
+```text
+qnx-bpf-trace: verified /data/qnxbpf/flight_trigger.bpf.o (29 insns, W^X interpreter)
+qnx-bpf-trace: FLIGHT RECORDER TRIGGERED -> wrote valid .kev (2022 events, 35059 bytes) to /tmp/qnxbpf-flight.kev
+qnx-bpf-trace: consumed 8 kernel buffers, 8078 live events, 1 triggers
+qnx-bpf-trace: /dev/shmem maps: total=8078 comm=531 thread=0 kercall=0 cpu0=0 cpu1=0 triggers=1
+rc=0
+
+-rw-r--r--  1 root root 34K 2026-12-15 14:52 /tmp/qnxbpf-flight.kev
+
+rc=0
+1957 /tmp/tp.out
+TRACEPRINTER version 1.02
+TRACEPARSER LIBRARY version 1.02
+ -- HEADER FILE INFORMATION -- 
+       TRACE_FILE_NAME:: /tmp/qnxbpf-flight.kev
+       TRACE_VER_MAJOR:: 2
+       TRACE_VER_MINOR:: 01
+   TRACE_LITTLE_ENDIAN:: TRUE
+        TRACE_ENCODING:: 16 byte events
+  TRACE_CYCLES_PER_SEC:: 992158133
+         TRACE_CPU_NUM:: 2
+         TRACE_SYSNAME:: QNX
+     TRACE_SYS_RELEASE:: 8.0.0
+ -- KERNEL EVENTS -- 
+t:0x45f10e77e CPU:00 CONTROL         :BUFFER             sequence = 1, num_events = 1011
+t:0x45f10e77e CPU:00 THREAD          :THRUNNING          pid:1 tid:3 
+t:0x45f517be1 CPU:00 INTERRUPT       :INT_DELIVER       intr_id:0x80010000(2147549184)
+t:0x45fd60b97 CPU:00 KER_EXIT        :TIMER_TIMEOUT/75   prev_timeout_flags:0x00000000 otime(sec):0
+t:0x45fd763aa CPU:00 KER_CALL        :TIMER_TIMEOUT/75   timeout_flags:0x80001000 ntime(sec):18
+...
+```
+
+Notice four facts in this capture:
+1. The probe fired exactly once (`triggers=1`) and the dump holds 2 full kernel buffers (2 x 1,011 = 2,022 events).
+2. The stock `traceprinter` accepts the file (`rc=0`) and decodes it into 1,957 lines of real `THREAD`, `INTERRUPT`, `KER_CALL`, and `KER_EXIT` events.
+3. The header reports 2 CPUs and the same 992 MHz trace clock as the VM benchmark.
+4. In the recorded trace runs, the existing VM and verifier suite also passed again on the same image: `1168 checks, 0 failed`.
+
+### Hands-on exercise: tune the flight-recorder threshold
+Change `TRIGGER_IPC_THRESHOLD` in `bpf_progs/flight_trigger.bpf.c` from `20U` to `200U`, rebuild, verify, copy, and run again:
+
+```bash
+make -C bpf_progs flight_trigger.bpf.o
+python3 cli/qnxbpf.py verify bpf_progs/flight_trigger.bpf.o
+scp bpf_progs/flight_trigger.bpf.o root@<TARGET_IP>:/data/qnxbpf/
+# QNX target:
+/data/qnxbpf/qnx-bpf-trace -p /data/qnxbpf/flight_trigger.bpf.o -s 2 -o /tmp/qnxbpf-flight.kev; echo rc=$?
+```
+
+Predict the result before you run it.
+The recorded runs saw about 520 COMM events in 2 seconds, so a threshold of 200 still fires, but later in the run.
+A threshold above the COMM count of your run never fires, and `qnx-bpf-trace` writes no `.kev` file.
+
+<aside class="negative">
+<strong>Honest caveats:</strong> The <code>.kev</code> header fields <code>TRACE_NODENAME</code> and <code>TRACE_MACHINE</code> are fixed strings (<code>noname</code>, <code>x86pc</code>) today.
+Under QEMU TCG, the trace clock and event rates are emulated, so use the histogram to compare runs on the same target, not as absolute hardware latency.
+</aside>
+
+## Lock-Free `/dev/shmem` Telemetry, Studio, Troubleshooting, and Limits
 Duration: 10:00
 
 ### Lock-free seqlock shared memory (`/dev/shmem/qnxbpf_maps`)
@@ -541,7 +879,14 @@ qnx-bpf runtime features (bpftool-style capability matrix):
    - *Cause:* The struct passed to `devctl()` exceeded 16,383 bytes (14-bit size field overflow).
    - *Fix:* Keep `sizeof(qnxbpf_load_req_t) < 16384U` (enforced via `_Static_assert`), send with `MsgSendv()`, and read the full payload with `resmgr_msgread()`.
 
+### Limits
+- **No native JIT yet:** `qnx-bpfd` and `qnx-bpf-trace` run only the W^X-safe interpreter (no `PROT_WRITE | PROT_EXEC` pages). An x86_64 and AArch64 JIT with W^X `mprotect` and I-cache invalidation is planned work.
+- **No program signing yet:** `.bpf.o` objects are verified but not cryptographically signed. Ed25519 signature checks before load are planned work. Until then, protect `/dev/qnx-bpf` (mode `0600`) and the bridge port.
+- **QEMU TCG, not bare metal:** All runtime proofs were recorded on QNX OS 8.0 `x86_64` QEMU. TCG adds about 1.7 to 3.7 ms of host-timer jitter, so the latency numbers show function and relative cost, not hard real-time bounds. `aarch64le` binaries cross-compile with 0 warnings but were not run on physical Raspberry Pi 5 hardware.
+- **Overlay mode is best effort:** `-O` with `_RESMGR_FLAG_BEFORE` does not catch clients that opened the stock driver before `qnx-bpfd` attached. Use private-path mediation plus `secpol` for zero bypass.
+- **Bounded programs only:** 1,024 instructions, forward jumps only, and 6 helpers. Programs cannot loop.
+
 ### Next steps
-- **Interactive Web Codelab (with live Linux vs. QNX crash simulator & Lab Plant):** [https://qnx-bpf.bettersandeep.com/](https://qnx-bpf.bettersandeep.com/)
+- **Interactive 3D + Text web edition (3D QNX-BPF City, live Linux vs. QNX crash simulator, Lab Plant):** [https://qnx-bpf.bettersandeep.com/](https://qnx-bpf.bettersandeep.com/)
 - **Hosted Verified QNX 8.0 Replay Studio (zero install):** [https://qnx-bpf.bettersandeep.com/studio/](https://qnx-bpf.bettersandeep.com/studio/)
 - **Full MIT-licensed source & raw QNX 8.0 logs:** [https://github.com/bettersandeep/qnx-bpf](https://github.com/bettersandeep/qnx-bpf)

@@ -217,6 +217,10 @@ static int open_backend_if_needed(void)
     if (backend_fd != -1) {
         return 0;
     }
+    if (overlay_mode) {
+        /* Reopening public_device_path after _RESMGR_FLAG_BEFORE would deadlock on ourselves. */
+        return ENXIO;
+    }
     backend_fd = bpfd_dev_open(private_device_path);
     if (backend_fd == -1) {
         int error = errno;
@@ -891,6 +895,13 @@ static void serve_devices(void)
                     private_device_path, strerror(errno));
             exit(EXIT_FAILURE);
         }
+        struct stat st;
+        if (fstat(backend_fd, &st) == 0) {
+            sensor_attr.mode = (mode_t)(st.st_mode & (S_IFMT | 07777));
+            sensor_attr.uid = st.st_uid;
+            sensor_attr.gid = st.st_gid;
+            sensor_attr.rdev = st.st_rdev;
+        }
     }
 
     mount_device(sensor_dispatch, public_device_path, &sensor_connect, &sensor_io,
@@ -985,6 +996,7 @@ static void serve_devices(void)
 int main(int argc, char **argv)
 {
     int opt;
+    bool backend_arg_set = false;
     while ((opt = getopt(argc, argv, "p:b:O")) != -1) {
         if (opt == 'p') {
             if (optarg[0] != '/' || strlen(optarg) >= sizeof(public_device_path)) {
@@ -998,12 +1010,21 @@ int main(int argc, char **argv)
                 return EXIT_FAILURE;
             }
             snprintf(private_device_path, sizeof(private_device_path), "%s", optarg);
+            backend_arg_set = true;
         } else if (opt == 'O') {
             overlay_mode = true;
         } else {
             fprintf(stderr, "usage: %s [-O] [-p public-path] [-b private-backend-path]\n", argv[0]);
             return EXIT_FAILURE;
         }
+    }
+    if (overlay_mode && backend_arg_set) {
+        fprintf(stderr, "qnx-bpfd: -O overlay mode cannot be combined with -b\n");
+        return EXIT_FAILURE;
+    }
+    if (!overlay_mode && strcmp(public_device_path, private_device_path) == 0) {
+        fprintf(stderr, "qnx-bpfd: public and private backend paths must differ\n");
+        return EXIT_FAILURE;
     }
     pthread_mutexattr_t lock_attr;
     if (pthread_mutexattr_init(&lock_attr) == 0) {

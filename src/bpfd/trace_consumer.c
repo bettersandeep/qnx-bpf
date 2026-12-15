@@ -30,6 +30,7 @@
 #include <sys/neutrino.h>
 #include <sys/syspage.h>
 #include <sys/trace.h>
+#include <sys/utsname.h>
 #endif
 
 #include "bpfd_shm.h"
@@ -50,6 +51,13 @@ typedef struct trace_rec {
 } trace_rec_t;
 
 static atomic_bool stop_requested = false;
+
+static void vm_event_sink(void *userdata, uint32_t client_pid, uint32_t action,
+                          uint32_t prog_id, int32_t err_code, const char *summary)
+{
+    qnxbpf_shm_state_t *shm = userdata;
+    bpfd_shm_log_event(shm, client_pid, action, prog_id, err_code, summary);
+}
 
 static void handle_signal(int sig)
 {
@@ -143,10 +151,13 @@ static void dump_flight_ring(const char *path, tracebuf_t *ring, uint32_t count)
         return;
     }
     uint32_t n = count < FLIGHT_RING_BUFS ? count : FLIGHT_RING_BUFS;
+    uint32_t first = (count > FLIGHT_RING_BUFS) ? (count % FLIGHT_RING_BUFS) : 0U;
     uint32_t syspage_len = _syspage_ptr != NULL ? (uint32_t)_syspage_ptr->total_size : 0U;
     uint64_t cps = (_syspage_ptr != NULL) ? SYSPAGE_ENTRY(qtime)->cycles_per_sec : 1000000000ULL;
     uint32_t ncpu = (_syspage_ptr != NULL && _syspage_ptr->num_cpu > 0U) ? _syspage_ptr->num_cpu : 1U;
     char numbuf[64];
+    struct utsname uts;
+    bool have_uts = (uname(&uts) == 0);
 
     /* Write standard QNX .kev header (no NULs between fields) compatible with traceprinter. */
     fputs("TRACE_HEADER_BEGIN::", fp);
@@ -159,10 +170,10 @@ static void dump_flight_ring(const char *path, tracebuf_t *ring, uint32_t count)
     write_kev_kv(fp, "TRACE_CYCLES_PER_SEC", numbuf);
     snprintf(numbuf, sizeof(numbuf), "%u", ncpu);
     write_kev_kv(fp, "TRACE_CPU_NUM", numbuf);
-    write_kev_kv(fp, "TRACE_SYSNAME", "QNX");
-    write_kev_kv(fp, "TRACE_NODENAME", "noname");
-    write_kev_kv(fp, "TRACE_SYS_RELEASE", "8.0.0");
-    write_kev_kv(fp, "TRACE_MACHINE", "x86pc");
+    write_kev_kv(fp, "TRACE_SYSNAME", have_uts ? uts.sysname : "QNX");
+    write_kev_kv(fp, "TRACE_NODENAME", have_uts ? uts.nodename : "noname");
+    write_kev_kv(fp, "TRACE_SYS_RELEASE", have_uts ? uts.release : "8.0.0");
+    write_kev_kv(fp, "TRACE_MACHINE", have_uts ? uts.machine : "unknown");
     snprintf(numbuf, sizeof(numbuf), "%u", syspage_len);
     write_kev_kv(fp, "TRACE_SYSPAGE_LEN", numbuf);
     fputs("TRACE_HEADER_END::", fp);
@@ -173,7 +184,8 @@ static void dump_flight_ring(const char *path, tracebuf_t *ring, uint32_t count)
 
     size_t total_events = 0;
     for (uint32_t i = 0; i < n; i++) {
-        uint32_t cnt = ring[i].h.num_events;
+        tracebuf_t *tb = &ring[(first + i) % FLIGHT_RING_BUFS];
+        uint32_t cnt = tb->h.num_events;
         if (cnt > _TRACELEMENTS) {
             cnt = _TRACELEMENTS;
         }
@@ -181,17 +193,22 @@ static void dump_flight_ring(const char *path, tracebuf_t *ring, uint32_t count)
             /* QNX kernel leaves CONTROL:BUFFER data[2] (event count) as 0;
              * tracelogger patches it to cnt before writing so libtraceparser accepts it. */
             for (uint32_t j = 0; j < 2U && j < cnt; j++) {
-                uint32_t hdr = ring[i].data[j].header;
+                uint32_t hdr = tb->data[j].header;
                 if ((_NTO_TRACE_GETEVENT_C(hdr) >> 10) == _NTO_TRACE_CONTROL &&
                     _NTO_TRACE_GETEVENT(hdr) == _NTO_TRACE_CONTROLBUFFER) {
-                    ring[i].data[j].data[2] = cnt;
+                    tb->data[j].data[2] = cnt;
                 }
             }
-            total_events += fwrite(ring[i].data, sizeof(traceevent_t), cnt, fp);
+            total_events += fwrite(tb->data, sizeof(traceevent_t), cnt, fp);
         }
     }
     long file_bytes = ftell(fp);
-    fclose(fp);
+    bool write_err = ferror(fp) != 0;
+    if (fclose(fp) != 0 || write_err) {
+        fprintf(stderr, "qnx-bpf-trace: write error while dumping %s: %s\n",
+                path, strerror(errno));
+        return;
+    }
     printf("qnx-bpf-trace: FLIGHT RECORDER TRIGGERED -> wrote valid .kev (%zu events, %ld bytes) to %s\n",
            total_events, file_bytes, path);
     fflush(stdout);
@@ -236,14 +253,20 @@ static int run_live_trace(qnxbpf_vm_t *vm, qnxbpf_shm_state_t *shm,
     (void)TraceEvent((int)_NTO_TRACE_SETALLCLASSESFAST);
     (void)TraceEvent((int)_NTO_TRACE_SETLINEARMODE);
 
-    stopper_args_t stop_cfg = { .duration_sec = duration_sec };
-    pthread_t stopper;
-    pthread_create(&stopper, NULL, stopper_thread, &stop_cfg);
-
     if (TraceEvent((int)_NTO_TRACE_START) == -1) {
         fprintf(stderr, "qnx-bpf-trace: _NTO_TRACE_START failed: %s\n", strerror(errno));
-        atomic_store(&stop_requested, true);
-        pthread_join(stopper, NULL);
+        free(flight_ring);
+        (void)TraceEvent((int)_NTO_TRACE_DEALLOCBUFFER);
+        (void)TraceEvent((int)_NTO_TRACE_LOGGER_DETACH);
+        return EXIT_FAILURE;
+    }
+
+    stopper_args_t stop_cfg = { .duration_sec = duration_sec };
+    pthread_t stopper;
+    int terr = pthread_create(&stopper, NULL, stopper_thread, &stop_cfg);
+    if (terr != 0) {
+        fprintf(stderr, "qnx-bpf-trace: pthread_create(stopper) failed: %s\n", strerror(terr));
+        (void)TraceEvent((int)_NTO_TRACE_STOP);
         free(flight_ring);
         (void)TraceEvent((int)_NTO_TRACE_DEALLOCBUFFER);
         (void)TraceEvent((int)_NTO_TRACE_LOGGER_DETACH);
@@ -502,11 +525,18 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
     }
 
+    uint64_t held = bpfd_shm_write_lock(shm);
+    for (unsigned slot = 40U; slot <= 47U; slot++) {
+        shm->map_values[slot] = 0;
+    }
+    bpfd_shm_write_unlock(shm, held);
+
     qnxbpf_vm_t *vm = qnxbpf_vm_create(QNXBPF_MODE_INTERPRETER, shm);
     if (vm == NULL) {
         free(elf);
         return EXIT_FAILURE;
     }
+    qnxbpf_vm_set_event_callback(vm, vm_event_sink, shm);
     qnxbpf_verify_report_t report;
     if (qnxbpf_vm_load_elf(vm, elf, elf_len, &report) != 0) {
         fprintf(stderr, "qnx-bpf-trace: verifier rejected %s: %s\n", prog_path, report.error_msg);

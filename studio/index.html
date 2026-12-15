@@ -1798,24 +1798,24 @@ const REPLAY_SCENES = [
   {
     label: "5. Live Kernel Trace (8,080 QNX 8.0 events) + .kev Flight Recorder + Stock /dev/random Overlay",
     state: {
-      target: { os: "QNX OS 8.0", arch: "x86_64" }, version: 1, cycles_per_sec: 993128393,
+      target: { os: "QNX OS 8.0", arch: "x86_64" }, version: 1, cycles_per_sec: 992158133,
       active_prog_count: 3, secpol_eperm_count: 2,
       map_values: [
         4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 123, 379, 538, 1186, 1138, 1230, 829, 1282,
-        0, 0, 0, 0, 0, 0, 0, 0, 8080, 671, 3992, 2524, 4039, 4041, 1, 0,
+        0, 0, 0, 0, 0, 0, 0, 1, 87, 317, 471, 1654, 1612, 1135, 498, 940,
+        0, 0, 0, 0, 0, 0, 0, 0, 8080, 519, 3992, 2524, 4039, 4041, 1, 0,
         ...new Array(16).fill(0)
       ],
       progs: [
-        { active: 1, prog_id: 0, exec_mode: 0, insn_count: 24, name: "ipc_trace_hist", target_path: "procnto:tracebuf", invocations: 8080, passes: 8080, drops: 0, modifications: 0, injected_errors: 0, total_cycles: 7045760, max_cycles: 14200 },
-        { active: 1, prog_id: 1, exec_mode: 0, insn_count: 29, name: "flight_trigger", target_path: "procnto:tracebuf", invocations: 8077, passes: 8076, drops: 1, modifications: 0, injected_errors: 0, total_cycles: 7620000, max_cycles: 16100 },
-        { active: 1, prog_id: 2, exec_mode: 0, insn_count: 36, name: "sensor_guard", target_path: "/dev/random", invocations: 4, passes: 4, drops: 0, modifications: 0, injected_errors: 0, total_cycles: 16400000, max_cycles: 4165125 },
+        { active: 1, prog_id: 0, exec_mode: 0, insn_count: 24, name: "ipc_trace_hist", target_path: "procnto:tracebuf", invocations: 8080, passes: 8080, drops: 0, modifications: 0, injected_errors: 0, total_cycles: 0, max_cycles: 0 },
+        { active: 1, prog_id: 1, exec_mode: 0, insn_count: 29, name: "flight_trigger", target_path: "procnto:tracebuf", invocations: 8078, passes: 8077, drops: 1, modifications: 0, injected_errors: 0, total_cycles: 0, max_cycles: 0 },
+        { active: 1, prog_id: 2, exec_mode: 0, insn_count: 36, name: "sensor_guard", target_path: "/dev/random", invocations: 4, passes: 4, drops: 0, modifications: 0, injected_errors: 0, total_cycles: 0, max_cycles: 0 },
       ],
-      rt: { sporadic_enabled: 1, stress_probe_active: 0, control_core: 0, probe_core: 1, ticks_total: 8080, deadline_misses: 0, p50_jitter_ns: 409599, p99_jitter_ns: 890000, max_jitter_ns: 950000, hist_buckets: [0,0,0,0,0,0,0,0,123,379,538,1186,1138,1230,829,1282] },
+      rt: { sporadic_enabled: 1, stress_probe_active: 0, control_core: 0, probe_core: 1, ticks_total: 8079, deadline_misses: 0, p50_jitter_ns: 0, p99_jitter_ns: 0, max_jitter_ns: 0, hist_buckets: [0,0,0,0,0,0,0,1,87,317,471,1654,1612,1135,498,940] },
       events: [
-        { seq: 11, timestamp_cycles: 27100000000, client_pid: 410012, action: 0, prog_id: 0, err_code: 0, summary: "qnx-bpf-trace: 8 kernel buffers, 8080 live events (cpu0=4039 cpu1=4041)" },
-        { seq: 12, timestamp_cycles: 27500000000, client_pid: 410018, action: 1, prog_id: 1, err_code: 0, summary: "FLIGHT RECORDER TRIGGERED -> wrote traceprinter-valid /tmp/qnxbpf-flight.kev" },
-        { seq: 13, timestamp_cycles: 28100000000, client_pid: 410055, action: 0, prog_id: 2, err_code: 0, summary: "qnx-bpfd -O -p /dev/random: 64 real bytes read, map[0]=4 passed" },
+        { seq: 11, timestamp_cycles: 0, client_pid: 0, action: 0, prog_id: 0, err_code: 0, summary: "qnx-bpf-trace: 8 kernel buffers, 8080 live events (comm=519 cpu0=4039 cpu1=4041)" },
+        { seq: 12, timestamp_cycles: 0, client_pid: 0, action: 1, prog_id: 1, err_code: 0, summary: "FLIGHT RECORDER TRIGGERED -> wrote valid .kev (2022 events, 35059 bytes), traceprinter rc=0 (1957 lines)" },
+        { seq: 13, timestamp_cycles: 0, client_pid: 0, action: 0, prog_id: 2, err_code: 0, summary: "qnx-bpfd -O -p /dev/random: 64 real random bytes read, CALLS=4 PASS=4 map[0]=4" },
       ],
     },
   },

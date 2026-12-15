@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Building Deterministic, Microkernel-Isolated eBPF on QNX OS 8.0</title>
-<meta name="description" content="A hands-on codelab. Build a verified eBPF filter, mediate a QNX 8.0 device, enforce it with secpol, and measure real-time isolation.">
+<meta name="description" content="A hands-on codelab. Build a verified eBPF filter, mediate a QNX 8.0 device, enforce it with secpol, measure real-time isolation, filter a stock driver, and run eBPF on live kernel trace events.">
 <link rel="icon" href="data:,">
 <script type="importmap">
 {
@@ -564,6 +564,23 @@ html[data-theme="dark"] #city-hover-tip {
 html[data-theme="dark"] #city-hover-tip .tip-role { color: #cbd5e1; }
 html[data-theme="dark"] #city-hover-tip .tip-metric { color: #fbbf24; }
 html[data-theme="dark"] #city-hover-tip .tip-hint { color: #94a3b8; }
+#city-proof { left: 14px; bottom: 124px; max-width: 330px; }
+#city-proof h3 { font-size: 14px; }
+.proof-row {
+  display: grid;
+  grid-template-columns: 118px minmax(0, 1fr);
+  gap: 8px;
+  padding: 4px 6px;
+  border-left: 2px solid transparent;
+  font: 11.5px/1.45 var(--mono);
+  color: var(--muted);
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+.proof-row b { font: 600 11.5px/1.45 var(--sans); color: var(--ink); }
+.proof-row.lit { border-left-color: var(--good); background: var(--surface); color: var(--ink); }
+@media (max-width: 860px), (max-height: 640px) {
+  #city-proof { display: none; }
+}
 @media (max-width: 860px) {
   #city-inspector { display: none !important; }
   #city-story { max-width: calc(100% - 32px); }
@@ -606,7 +623,7 @@ html:not(.js) .needs-js { display: none; }
   <h1>QNX-BPF: The 3D Smart Factory</h1>
   <div class="mode-switch needs-js" role="group" aria-label="View mode">
     <button type="button" id="view-city-btn" aria-pressed="true">3D Factory</button>
-    <button type="button" id="view-text-btn" aria-pressed="false">Text Codelab (8 Steps)</button>
+    <button type="button" id="view-text-btn" aria-pressed="false">Text Codelab (10 Steps)</button>
   </div>
   <a class="brand" href="https://qnx-bpf.bettersandeep.com/studio/">Replay Studio</a>
   <a class="brand" href="https://github.com/bettersandeep/qnx-bpf">GitHub</a>
@@ -641,9 +658,18 @@ html:not(.js) .needs-js { display: none; }
       <button type="button" class="city-btn" id="insp-close">Close</button>
     </div>
   </div>
+  <div class="city-card" id="city-proof" aria-label="Recorded QNX OS 8.0 results">
+    <h3>Recorded on QNX OS 8.0 (x86_64 QEMU)</h3>
+    <div class="proof-row" data-proof="secpol"><b>secpol mediation</b><span>direct open of /dev/priv/sensor0: EPERM</span></div>
+    <div class="proof-row" data-proof="sporadic"><b>SCHED_SPORADIC</b><span>15 ms / 100 ms on Core 1, +6.22 us VM delta</span></div>
+    <div class="proof-row" data-proof="trace"><b>Kernel trace</b><span>8,080 live events, .kev of 2,022 events, 1,957 traceprinter lines</span></div>
+    <div class="proof-row" data-proof="random"><b>/dev/random overlay</b><span>64 B of real stock bytes, 4/4 BPF calls passed</span></div>
+  </div>
   <div class="city-dock-wrap">
     <div class="city-ticker" id="city-ticker" aria-live="polite">Hover a station or trigger an event below.</div>
     <div class="city-dock">
+      <button type="button" class="city-btn" id="btn-trace">Kernel trace</button>
+      <button type="button" class="city-btn" id="btn-random">/dev/random</button>
       <button type="button" class="city-btn good" id="btn-safe">Good part</button>
       <button type="button" class="city-btn" id="btn-spike">Bad part</button>
       <button type="button" class="city-btn danger" id="btn-bypass">Bypass QC</button>
@@ -665,6 +691,8 @@ html:not(.js) .needs-js { display: none; }
   <li><a href="#step-6"><span class="num">6</span><span class="label">Zero bypass with secpol<small>25 min</small></span></a></li>
   <li><a href="#step-7"><span class="num">7</span><span class="label">Real-time isolation<small>30 min</small></span></a></li>
   <li><a href="#step-8"><span class="num">8</span><span class="label">Telemetry to QNX-BPF Studio<small>20 min</small></span></a></li>
+  <li><a href="#step-9"><span class="num">9</span><span class="label">Stock /dev/random overlay<small>10 min</small></span></a></li>
+  <li><a href="#step-10"><span class="num">10</span><span class="label">Live kernel trace and .kev<small>15 min</small></span></a></li>
 </ol>
 <div class="plant-box needs-js" aria-live="polite">
   <strong>Lab Plant</strong>
@@ -778,7 +806,20 @@ html:not(.js) .needs-js { display: none; }
 <li>Use secpol to close the path around the filter.</li>
 <li>Use <code>SCHED_SPORADIC</code> and <code>RUNMASK</code> to contain a busy thread.</li>
 <li>Read telemetry without a lock.</li>
+<li>Put a verified filter in front of a stock QNX 8.0 driver (<code>/dev/random</code>) with no driver changes.</li>
+<li>Run verified eBPF probes on live QNX 8.0 kernel trace events and dump a <code>.kev</code> flight recorder that the stock <code>traceprinter</code> decodes.</li>
 </ul>
+
+<div class="scroll"><table>
+<thead><tr><th>Proof on QNX OS 8.0 (x86_64 QEMU)</th><th>Recorded result</th></tr></thead>
+<tbody>
+<tr><td>VM and verifier suite</td><td>1,168 checks, 0 failed</td></tr>
+<tr><td>Mediated read cost</td><td>+6.22 us per read (eBPF VM delta)</td></tr>
+<tr><td>secpol bypass test</td><td>Direct open fails with <code>EPERM</code></td></tr>
+<tr><td>Live kernel trace (Step 10)</td><td>8,080 live events from 8 kernel buffers, <code>rc=0</code></td></tr>
+<tr><td>Flight recorder (Step 10)</td><td><code>.kev</code> of 2,022 events (35,059 bytes), 1,957 <code>traceprinter</code> lines, <code>rc=0</code></td></tr>
+<tr><td>Stock <code>/dev/random</code> overlay (Step 9)</td><td>64 real random bytes, 4 of 4 BPF calls passed</td></tr>
+</tbody></table></div>
 
 <fieldset class="quiz needs-js" data-answer="b" data-why="The daemon is a user process. The microkernel and the other processes have separate address spaces.">
 <legend>Check: the eBPF interpreter writes to a bad address. What is the direct result?</legend>
@@ -1515,7 +1556,7 @@ static uint64_t run_sensor_filter(qnxbpf_ctx_t *ctx)
 }</code></pre></figure>
 <p><code>qnxbpf_vm_load_elf()</code> runs the bounded static verifier automatically before accepting any bytecode.</p>
 
-<div class="warn"><p><strong>QNX 14-bit devctl size limit.</strong> The QNX <code>devctl()</code> macros encode the payload size in 14 bits (max 16,383 bytes). <code>include/qnxbpf_abi.h</code> caps <code>QNXBPF_MAX_PROG_BYTES</code> at 8,192 bytes (1,024 instructions) and enforces <code>_Static_assert(sizeof(qnxbpf_load_req_t) &lt; 16384U)</code> at compile time. <code>bpfd_dev_devctl()</code> also uses <code>devctlv()</code> with explicit IOVs.</p></div>
+<div class="warn"><p><strong>QNX 14-bit devctl size limit.</strong> The QNX <code>devctl()</code> macros encode the payload size in 14 bits (max 16,383 bytes). <code>include/qnxbpf_abi.h</code> caps <code>QNXBPF_MAX_PROG_BYTES</code> at 8,192 bytes (1,024 instructions) and enforces <code>_Static_assert(sizeof(qnxbpf_load_req_t) &lt; 16384U)</code> at compile time. <code>bpfd_dev_devctl()</code> in <code>src/bpfd/bpfd_shm.c</code> sends with <code>MsgSendv()</code> and explicit IOVs, and <code>qnx-bpfd</code> reads the full payload with <code>resmgr_msgread()</code>.</p></div>
 </section>
 
 <!-- ==================== STEP 6 ==================== -->
@@ -2014,11 +2055,182 @@ rm -f /tmp/telemetry /tmp/mediator /tmp/sensor /tmp/read_sensor /tmp/rt_isolatio
 <output></output>
 </fieldset>
 
+<p>The next two steps use the repository binaries from Step 2 on the same target. Step 9 filters a stock QNX 8.0 driver. Step 10 runs eBPF on live kernel trace events.</p>
+</section>
+
+<!-- ==================== STEP 9 ==================== -->
+<section class="step" id="step-9" data-minutes="10">
+<h2 tabindex="-1">9. Interposing a Stock QNX 8.0 Driver (/dev/random) with Zero Driver Changes</h2>
+<p class="time">Estimated time: 10 minutes</p>
+
+<p>Private-path mediation needs a driver that you can move to <code>/dev/priv/*</code>. A stock driver such as <code>/dev/random</code> already owns its public path, and you cannot rebuild it. The repository daemon has an overlay mode, <code>qnx-bpfd -O</code>, for this case.</p>
+
+<h3>Understand overlay mode</h3>
+<ol>
+<li><code>qnx-bpfd</code> opens the stock <code>/dev/random</code> before it attaches. Its backend descriptor therefore connects to the real driver, not to itself.</li>
+<li><code>qnx-bpfd</code> calls <code>resmgr_attach()</code> on the same path with <code>_RESMGR_FLAG_BEFORE</code>. The path manager now resolves new opens of <code>/dev/random</code> to <code>qnx-bpfd</code> first.</li>
+<li>Each client read goes through the verified program. Then <code>qnx-bpfd</code> forwards it to the stock driver.</li>
+</ol>
+
+<h3>Copy the repository binaries</h3>
+<p>Stop the tutorial processes from Step 8 first. Then copy the daemon, the bridge, and the repository filter.</p>
+<div data-arch="x86_64"><figure class="code"><figcaption>Host shell</figcaption><pre><code>export BUILD=build-x86_64</code></pre></figure></div>
+<div data-arch="aarch64le"><figure class="code"><figcaption>Host shell</figcaption><pre><code>export BUILD=build-aarch64le</code></pre></figure></div>
+<figure class="code"><figcaption>Host shell</figcaption><pre><code>make -C bpf_progs all
+python3 cli/qnxbpf.py verify bpf_progs/sensor_guard.bpf.o
+ssh "$TARGET" mkdir -p /data/qnxbpf
+scp "$BUILD/src/bpfd/qnx-bpfd" "$BUILD/src/bpfd/qnxbpf-bridge" "$TARGET:/data/qnxbpf/"</code></pre></figure>
+
+<h3>Attach a filter to the stock driver</h3>
+<figure class="code"><figcaption>Target shell (root)</figcaption><pre><code>ls -l /dev/random
+/data/qnxbpf/qnx-bpfd -O -p /dev/random &amp;
+/data/qnxbpf/qnxbpf-bridge -l 0.0.0.0 -p 8765 &amp;</code></pre></figure>
+<figure class="code"><figcaption>Host shell</figcaption><pre><code>python3 cli/qnxbpf.py attach --bridge http://&lt;target-ip&gt;:8765 \
+  --prog bpf_progs/sensor_guard.bpf.o --target /dev/random</code></pre></figure>
+<p>Read 64 bytes as 4 reads of 16 bytes. Then read the counters.</p>
+<figure class="code"><figcaption>Target shell (root)</figcaption><pre><code>dd if=/dev/random bs=16 count=4 2&gt;/tmp/dd.err | od -tx1; cat /tmp/dd.err</code></pre></figure>
+<figure class="code"><figcaption>Host shell</figcaption><pre><code>python3 cli/qnxbpf.py status --bridge http://&lt;target-ip&gt;:8765</code></pre></figure>
+
+<p>Recorded output on QNX OS 8.0 x86_64 QEMU (<code>evidence/qnx800-stock-driver.txt</code>):</p>
+<figure class="code"><figcaption>Recorded output</figcaption><pre data-no-copy><code>qnx-bpfd: serving /dev/qnx-bpf and /dev/random (overlay BEFORE /dev/random)
+Attached sensor_guard to /dev/random (interpreter), program ID 0
+
+0000000 d7 8c 71 5a 0d 7f 4e 7c ad af 68 a7 a1 59 e9 dd
+0000020 2b 79 e4 77 be 7e 72 f9 5e 25 28 a0 d5 45 61 c7
+0000040 0a 91 8d a4 e2 f0 a7 f5 98 05 8d d4 64 83 ee a0
+0000060 81 28 bf 67 70 1a 1b 25 4a 3c 5d 7d ea b6 74 cf
+0000100
+64 bytes (64 B) copied, 0.041 s, 1.5 K/s
+
+  ID  NAME          TARGET       MODE         INSNS  CALLS  PASS  DROP  INJECT  MAX CYCLES
+  0   sensor_guard  /dev/random  interpreter  36     4      4     0     0       4165125
+  SLOT  VALUE  USE
+  0     4      frames passed</code></pre></figure>
+<ul>
+<li>The client gets 64 real random bytes from the stock driver. The overlay is transparent.</li>
+<li><code>CALLS=4</code> and <code>PASS=4</code> match the 4 reads. The VM ran once on each read.</li>
+<li>The repository <code>sensor_guard</code> passes all reads and increments map slot 0.</li>
+</ul>
+
+<div class="warn"><p><strong>Overlay mode is not zero-bypass mediation.</strong></p><p><code>_RESMGR_FLAG_BEFORE</code> catches only new opens after the daemon attaches. A client that already has a descriptor, or that connects to the driver channel directly, skips the filter. Use overlay mode to observe and filter stock drivers. Use private-path mediation and secpol (Steps 5 and 6) when no client may go around the filter.</p></div>
+
+<h3>Clean up</h3>
+<figure class="code"><figcaption>Target shell (root)</figcaption><pre><code>slay -f qnx-bpfd qnxbpf-bridge</code></pre></figure>
+
+<fieldset class="quiz needs-js" data-answer="c" data-why="The daemon must hold a descriptor to the real driver before it attaches in front of it. If it opened the path after the attach, the open would resolve to itself.">
+<legend>Check: why does qnx-bpfd -O open /dev/random before resmgr_attach()?</legend>
+<label><input type="radio" name="q9" value="a"> secpol requires the open before an attach.</label>
+<label><input type="radio" name="q9" value="b"> It makes the overlay catch clients that are already open.</label>
+<label><input type="radio" name="q9" value="c"> After the attach, an open of /dev/random would resolve to qnx-bpfd itself.</label>
+<output></output>
+</fieldset>
+</section>
+
+<!-- ==================== STEP 10 ==================== -->
+<section class="step" id="step-10" data-minutes="15">
+<h2 tabindex="-1">10. Live QNX 8.0 Kernel-Trace eBPF and the .kev Flight Recorder</h2>
+<p class="time">Estimated time: 15 minutes</p>
+
+<p>On Linux, <code>bpftrace</code> attaches small programs to kernel events. The instrumented QNX OS 8.0 microkernel already records kernel events (thread states, kernel calls, message passing, interrupts) into trace buffers. <code>qnx-bpf-trace</code> reads those buffers live and runs a verified eBPF program on each event. It runs in user space. The kernel does not change.</p>
+
+<h3>Understand the consumer</h3>
+<ol>
+<li>It verifies the <code>.bpf.o</code> probe with the same verifier as <code>qnx-bpfd</code> and runs it in the W^X interpreter.</li>
+<li>It pins itself to Core 1 with <code>ThreadCtl(_NTO_TCTL_RUNMASK)</code> and runs under <code>SCHED_SPORADIC</code> (15 ms in each 100 ms, low priority 8).</li>
+<li>It attaches with <code>TraceEvent(_NTO_TRACE_LOGGER_ATTACH)</code> and <code>_NTO_TRACE_ALLOCBUFFER</code>. Then it waits for full buffers with <code>_NTO_TRACE_WAITBUFFER_CPU</code>.</li>
+<li>For each 16-byte event, it fills a <code>qnxbpf_trace_rec</code> and calls the probe. Probes write to <code>/dev/shmem/qnxbpf_maps</code>.</li>
+<li>It keeps the last kernel buffers in memory. When a probe returns <code>QNXBPF_ACTION_DROP</code>, it writes them to a <code>.kev</code> file with a standard QNX trace header.</li>
+</ol>
+<figure class="code"><figcaption>Usage</figcaption><pre data-no-copy><code>qnx-bpf-trace -p &lt;probe.bpf.o&gt; [-s seconds] [-o flight-dump.kev]</code></pre></figure>
+<div class="warn"><p><strong>One trace logger at a time.</strong> <code>qnx-bpf-trace</code> attaches as the kernel trace logger. Stop <code>tracelogger</code> first. Do not run two instances together.</p></div>
+
+<h3>Copy the consumer, the probes, and traceprinter</h3>
+<figure class="code"><figcaption>Host shell</figcaption><pre><code>scp "$BUILD/src/bpfd/qnx-bpf-trace" \
+    bpf_progs/ipc_trace_hist.bpf.o \
+    bpf_progs/ipc_reply_hist.bpf.o \
+    bpf_progs/flight_trigger.bpf.o \
+    "$TARGET:/data/qnxbpf/"
+scp "$QNX_TARGET/x86_64/usr/bin/traceprinter" "$TARGET:/data/qnxbpf/"</code></pre></figure>
+<p>On Raspberry Pi 5, copy <code>traceprinter</code> from <code>$QNX_TARGET/aarch64le/usr/bin/</code>.</p>
+
+<h3>Probe 1: count live kernel events</h3>
+<p><code>bpf_progs/ipc_trace_hist.bpf.c</code> (24 instructions) counts all events. It splits them by class (message passing, thread, kernel call) and by CPU into map slots 40 to 45.</p>
+<figure class="code"><figcaption>Target shell (root)</figcaption><pre><code>/data/qnxbpf/qnx-bpf-trace -p /data/qnxbpf/ipc_trace_hist.bpf.o -s 2; echo rc=$?</code></pre></figure>
+<figure class="code"><figcaption>Recorded output (evidence/qnx800-live-trace.txt)</figcaption><pre data-no-copy><code>qnx-bpf-trace: verified /data/qnxbpf/ipc_trace_hist.bpf.o (24 insns, W^X interpreter)
+qnx-bpf-trace: kernel delivered buf_idx=0 (cpu=0, num_events=1011)
+qnx-bpf-trace: kernel delivered buf_idx=1 (cpu=0, num_events=1011)
+qnx-bpf-trace: consumed 8 kernel buffers, 8080 live events, 0 triggers
+qnx-bpf-trace: /dev/shmem maps: total=8080 comm=519 thread=3992 kercall=2524 cpu0=4039 cpu1=4041 triggers=0
+rc=0</code></pre></figure>
+<p>The probe saw 8,080 live kernel events in 2 seconds. CPU 0 had 4,039 and CPU 1 had 4,041.</p>
+
+<h3>Probe 2: live latency histogram</h3>
+<p><code>bpf_progs/ipc_reply_hist.bpf.c</code> (55 instructions) keeps the previous timestamp in map slot 47. It puts each inter-event delta into one of 16 log2 buckets (slots 16 to 31). It finds the bucket with 4 fixed compare-and-shift steps, so the code has no loop.</p>
+<figure class="code"><figcaption>Target shell (root)</figcaption><pre><code>/data/qnxbpf/qnx-bpf-trace -p /data/qnxbpf/ipc_reply_hist.bpf.o -s 2; echo rc=$?</code></pre></figure>
+<figure class="code"><figcaption>Recorded output (excerpt)</figcaption><pre data-no-copy><code>qnx-bpf-trace: verified /data/qnxbpf/ipc_reply_hist.bpf.o (55 insns, W^X interpreter)
+qnx-bpf-trace: consumed 8 kernel buffers, 8079 live events, 0 triggers
+qnx-bpf-trace: /dev/shmem latency hist[0..15]: b0=0 b1=0 b2=0 b3=0 b4=0 b5=0 b6=0 b7=1 b8=87 b9=317 b10=471 b11=1654 b12=1612 b13=1135 b14=498 b15=940
+rc=0</code></pre></figure>
+<p>Bucket <code>bN</code> counts deltas from 2<sup>N</sup> to 2<sup>N+1</sup> - 1 trace clock cycles. Bucket 15 also holds each delta above <code>0xFFFF</code> cycles, because the probe clamps it.</p>
+
+<h3>Probe 3: flight recorder</h3>
+<p><code>bpf_progs/flight_trigger.bpf.c</code> (29 instructions) counts message-passing events. At 20 events it fires one time: it returns <code>QNXBPF_ACTION_DROP</code>, and the consumer writes its buffer ring to disk.</p>
+<figure class="code"><figcaption>Target shell (root)</figcaption><pre><code>/data/qnxbpf/qnx-bpf-trace -p /data/qnxbpf/flight_trigger.bpf.o -s 2 -o /tmp/qnxbpf-flight.kev; echo rc=$?
+ls -lh /tmp/qnxbpf-flight.kev
+/data/qnxbpf/traceprinter -f /tmp/qnxbpf-flight.kev &gt; /tmp/tp.out 2&gt;&amp;1; echo rc=$?
+wc -l /tmp/tp.out
+head -n 40 /tmp/tp.out</code></pre></figure>
+<figure class="code"><figcaption>Recorded output (excerpt)</figcaption><pre data-no-copy><code>qnx-bpf-trace: FLIGHT RECORDER TRIGGERED -&gt; wrote valid .kev (2022 events, 35059 bytes) to /tmp/qnxbpf-flight.kev
+qnx-bpf-trace: consumed 8 kernel buffers, 8078 live events, 1 triggers
+rc=0
+-rw-r--r--  1 root root 34K 2026-12-15 14:52 /tmp/qnxbpf-flight.kev
+rc=0
+1957 /tmp/tp.out
+TRACEPRINTER version 1.02
+         TRACE_CPU_NUM:: 2
+     TRACE_SYS_RELEASE:: 8.0.0
+ -- KERNEL EVENTS --
+t:0x45f10e77e CPU:00 THREAD          :THRUNNING          pid:1 tid:3
+t:0x45f517be1 CPU:00 INTERRUPT       :INT_DELIVER       intr_id:0x80010000(2147549184)
+t:0x45fd763aa CPU:00 KER_CALL        :TIMER_TIMEOUT/75   timeout_flags:0x80001000 ntime(sec):18</code></pre></figure>
+<ul>
+<li>The probe fired one time. The dump holds 2 full kernel buffers: 2 x 1,011 = 2,022 events.</li>
+<li>The stock <code>traceprinter</code> accepts the file (<code>rc=0</code>) and decodes 1,957 lines of real kernel events.</li>
+<li>In the same image, <code>test_qnxbpf_vm</code> passed again: 1,168 checks, 0 failed.</li>
+</ul>
+
+<h3>Exercise: tune the trigger</h3>
+<p>Change <code>TRIGGER_IPC_THRESHOLD</code> in <code>bpf_progs/flight_trigger.bpf.c</code> from <code>20U</code> to <code>200U</code>. Rebuild, verify, copy, and run Probe 3 again.</p>
+<figure class="code"><figcaption>Host shell</figcaption><pre><code>make -C bpf_progs flight_trigger.bpf.o
+python3 cli/qnxbpf.py verify bpf_progs/flight_trigger.bpf.o
+scp bpf_progs/flight_trigger.bpf.o "$TARGET:/data/qnxbpf/"</code></pre></figure>
+<p>Predict the result first. The recorded runs had about 520 message-passing events in 2 seconds. A threshold of 200 still fires, but later. A threshold above the count of your run never fires, and no <code>.kev</code> file is written.</p>
+
+<div class="warn"><p><strong>Honest caveats.</strong></p><p>The <code>.kev</code> header fields <code>TRACE_NODENAME</code> and <code>TRACE_MACHINE</code> are fixed strings (<code>noname</code>, <code>x86pc</code>) today. Under QEMU TCG, the trace clock and event rates are emulated. Use the histogram to compare runs on one target. Do not use it as an absolute hardware latency.</p></div>
+
+<fieldset class="quiz needs-js" data-answer="a" data-why="The consumer is pinned to Core 1 with RUNMASK and capped by SCHED_SPORADIC, so a busy probe drops to priority 8 and cannot take Core 0.">
+<legend>Check: a probe does heavy work on each kernel event. What protects the Core 0 control loop?</legend>
+<label><input type="radio" name="q10" value="a"> RUNMASK on Core 1 and the SCHED_SPORADIC 15 ms / 100 ms budget.</label>
+<label><input type="radio" name="q10" value="b"> The kernel drops trace events when the probe is slow.</label>
+<label><input type="radio" name="q10" value="c"> secpol limits the CPU time of the probe.</label>
+<output></output>
+</fieldset>
+
+<h3>Know the limits</h3>
+<ul>
+<li><strong>No native JIT yet.</strong> <code>qnx-bpfd</code> and <code>qnx-bpf-trace</code> run only the W^X interpreter. A JIT with W^X <code>mprotect</code> and I-cache invalidation is planned work.</li>
+<li><strong>No program signing yet.</strong> <code>.bpf.o</code> objects are verified, but not signed. Ed25519 checks before load are planned work. Until then, protect <code>/dev/qnx-bpf</code> (mode <code>0600</code>) and the bridge port.</li>
+<li><strong>QEMU TCG, not bare metal.</strong> All runtime proofs come from QNX OS 8.0 x86_64 QEMU. TCG adds about 1.7 to 3.7 ms of host timer jitter. The aarch64le binaries compile with 0 warnings but were not run on a physical Raspberry Pi 5.</li>
+<li><strong>Overlay mode is best effort.</strong> It does not catch clients that opened the stock driver before the attach.</li>
+<li><strong>Bounded programs only.</strong> 1,024 instructions, forward jumps only, 6 helpers, no loops.</li>
+</ul>
+
 <h3>You are done</h3>
-<p>You built a bounded verifier, an eBPF filter, and a mediated device. You closed the bypass with a security policy. You measured a busy thread under two containment controls. You then read live telemetry without a lock.</p>
+<p>You built a bounded verifier, an eBPF filter, and a mediated device. You closed the bypass with a security policy. You measured a busy thread under two containment controls. You read live telemetry without a lock. You filtered a stock QNX 8.0 driver, and you ran verified eBPF on live kernel trace events.</p>
 <p>Continue with these references:</p>
 <ul>
-<li><a href="https://qnx-bpf.bettersandeep.com/studio/">Live Verified QNX 8.0 Replay Studio</a>: inspect 4 real QNX 8.0 QEMU captures in your browser.</li>
+<li><a href="https://qnx-bpf.bettersandeep.com/">Interactive 3D + Text web edition</a>: this codelab, with the 3D QNX-BPF City.</li>
+<li><a href="https://qnx-bpf.bettersandeep.com/studio/">Live Verified QNX 8.0 Replay Studio</a>: inspect 5 real QNX 8.0 QEMU captures in your browser.</li>
 <li><a href="https://github.com/bettersandeep/qnx-bpf/blob/main/docs/QNX-PORTING-NOTES.md">QNX 8.0 porting notes</a>: W^X, I-cache and scheduling.</li>
 <li><a href="https://github.com/bettersandeep/qnx-bpf/blob/main/README.md">Repository README</a>: the QNX 8.0 Evidence Map.</li>
 <li><a href="https://www.qnx.com/developers/docs/8.0/">QNX SDP 8.0 documentation</a>.</li>
@@ -2470,39 +2682,157 @@ function showTicker(msg, tone) {
   ticker.className = "city-ticker" + (tone === "err" ? " err" : (tone === "warn" ? " warn" : ""));
 }
 
+function showInspector(info) {
+  currentInspStep = info.step;
+  document.getElementById("insp-name").textContent = info.name;
+  document.getElementById("insp-role").textContent = info.role;
+  document.getElementById("insp-summary").textContent = info.summary;
+  document.getElementById("insp-metric").textContent = "Verified QNX 8.0: " + info.metric;
+  document.getElementById("insp-file").textContent = "Source: " + info.file;
+  document.getElementById("insp-jump").textContent = "Open Step " + info.step + " in Text Codelab ->";
+  insp.hidden = false;
+}
+
+let proofTimer = 0;
+function lightProofRow(name) {
+  clearTimeout(proofTimer);
+  document.querySelectorAll("#city-proof .proof-row").forEach((row) => {
+    row.classList.toggle("lit", row.dataset.proof === name);
+  });
+  proofTimer = setTimeout(() => {
+    document.querySelectorAll("#city-proof .proof-row").forEach((row) => row.classList.remove("lit"));
+  }, 4000);
+}
+
+/* Station cards for the two features that have no building of their own in the 3D scene. */
+const TRACE_STATION = {
+  name: "Kernel Trace Stream (qnx-bpf-trace)",
+  role: "Live procnto trace buffers | Core 1 | SCHED_SPORADIC 15ms/100ms",
+  summary: "qnx-bpf-trace attaches to the QNX 8.0 kernel trace ring with TraceEvent() and runs verified eBPF probes on every live kernel event. When flight_trigger.bpf.o fires, it writes a .kev flight recorder that the stock traceprinter decodes.",
+  metric: "8,080 live events | .kev 2,022 events (35,059 B) | traceprinter 1,957 lines, rc=0",
+  file: "src/bpfd/trace_consumer.c + bpf_progs/ipc_trace_hist.bpf.c, ipc_reply_hist.bpf.c, flight_trigger.bpf.c",
+  step: 10,
+};
+const RANDOM_STATION = {
+  name: "Stock /dev/random Overlay (qnx-bpfd -O)",
+  role: "_RESMGR_FLAG_BEFORE overlay | stock QNX 8.0 driver unchanged",
+  summary: "qnx-bpfd opens the stock /dev/random, then attaches in front of it with _RESMGR_FLAG_BEFORE. Each new client read runs the verified sensor_guard filter, then goes to the real driver.",
+  metric: "64 B real random bytes | 4/4 BPF calls passed | 0 driver changes",
+  file: "src/bpfd/bpfd_main.c (-O -p /dev/random) + bpf_progs/sensor_guard.bpf.c",
+  step: 9,
+};
+
+/* The real recorded run delivered 8 kernel buffers of about 1,011 events each. */
+const TRACE_BUFFERS = 8;
+const TRACE_EVENTS = 8080;
+const RANDOM_READS = 4;
+let traceTimer = 0;
+let randomReadsLeft = 0;
+let randomReadsDone = 0;
+
 try {
   const city = initQnxCity(wrap, {
-    onLog: (msg, tone) => showTicker(msg, tone),
-    onSelectBuilding: (key, b) => {
-      currentInspStep = b.step;
-      document.getElementById("insp-name").textContent = b.name;
-      document.getElementById("insp-role").textContent = b.role;
-      document.getElementById("insp-summary").textContent = b.summary;
-      document.getElementById("insp-metric").textContent = "Verified QNX 8.0: " + b.metric;
-      document.getElementById("insp-file").textContent = "Source: " + b.file;
-      document.getElementById("insp-jump").textContent = "Open Step " + b.step + " in Text Codelab ->";
-      insp.hidden = false;
+    onLog: (msg, tone) => {
+      /* During the /dev/random demo, each green part is one 16-byte read through the overlay. */
+      if (randomReadsLeft > 0 && msg.startsWith("Good part")) {
+        randomReadsLeft -= 1;
+        randomReadsDone += 1;
+        if (randomReadsLeft > 0) {
+          showTicker("/dev/random read " + randomReadsDone + "/" + RANDOM_READS + ": 16 B from the stock driver passed sensor_guard (map[0] = " + randomReadsDone + ").", "ok");
+        } else {
+          showTicker("/dev/random overlay: 64 B of real random bytes, 4/4 BPF calls passed, 0 driver changes (_RESMGR_FLAG_BEFORE).", "ok");
+        }
+        return;
+      }
+      showTicker(msg, tone);
     },
+    onSelectBuilding: (key, b) => showInspector(b),
   });
 
   city.applyTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "night" : "day");
   window.addEventListener("qnxbpf-theme", (e) => city.applyTheme(e.detail === "dark" ? "night" : "day"));
   window.addEventListener("qnxbpf-view", (e) => { if (e.detail === "city") { setTimeout(() => city.resize(), 40); } });
 
-  function updateStory(act) {
-    document.getElementById("story-title").textContent = act.title;
-    document.getElementById("story-text").textContent = act.text;
+  function runKernelTraceDemo() {
+    clearInterval(traceTimer);
+    if (city.getState().linuxPanic) { showTicker("Linux kernel panicked! Click Restore QNX first.", "err"); return; }
+    city.flyToBuilding("procnto");
+    showInspector(TRACE_STATION);
+    lightProofRow("trace");
+    let buffer = 0;
+    showTicker("qnx-bpf-trace: verified ipc_trace_hist.bpf.o (24 insns, W^X interpreter), attached to the kernel trace ring.", "ok");
+    traceTimer = setInterval(() => {
+      buffer += 1;
+      if (buffer <= TRACE_BUFFERS) {
+        const events = Math.round(TRACE_EVENTS * buffer / TRACE_BUFFERS);
+        showTicker("Kernel buffer " + buffer + "/" + TRACE_BUFFERS + " -> eBPF probe on Core 1: " + events.toLocaleString("en-US") + " live kernel events counted.", "ok");
+        return;
+      }
+      clearInterval(traceTimer);
+      city.flyToBuilding("shmem");
+      showInspector(TRACE_STATION);
+      showTicker("flight_trigger fired: .kev of 2,022 events (35,059 B). Stock traceprinter decoded 1,957 lines, rc=0.", "ok");
+    }, 450);
+  }
+
+  function runRandomOverlayDemo() {
+    if (city.getState().linuxPanic) { showTicker("Linux kernel panicked! Click Restore QNX first.", "err"); return; }
+    city.flyToBuilding("bpfd");
+    showInspector(RANDOM_STATION);
+    lightProofRow("random");
+    randomReadsLeft = RANDOM_READS;
+    randomReadsDone = 0;
+    showTicker("qnx-bpfd -O -p /dev/random: overlay BEFORE the stock driver. dd if=/dev/random bs=16 count=4 ...", "ok");
+    for (let i = 0; i < RANDOM_READS; i += 1) {
+      setTimeout(() => city.triggerSafeFrame(), i * 450);
+    }
+  }
+
+  /* city3d.js has 5 acts. The page adds 2 acts for the kernel trace and the stock driver overlay. */
+  const CITY_ACT_COUNT = 5;
+  const PAGE_ACTS = [
+    {
+      title: "Live kernel trace",
+      text: "qnx-bpf-trace runs verified eBPF probes on 8,080 live QNX 8.0 kernel events on Core 1, then writes a .kev flight recorder that the stock traceprinter decodes (1,957 lines).",
+      run: runKernelTraceDemo,
+    },
+    {
+      title: "Stock /dev/random overlay",
+      text: "qnx-bpfd -O attaches in front of the stock /dev/random with _RESMGR_FLAG_BEFORE. 4 reads return 64 real random bytes, and the filter runs 4/4 times.",
+      run: runRandomOverlayDemo,
+    },
+  ];
+  const TOTAL_ACTS = CITY_ACT_COUNT + PAGE_ACTS.length;
+  const ACT_PROOF_ROWS = ["", "", "secpol", "sporadic", ""];
+
+  function updateStory(index, title, text) {
+    document.getElementById("story-title").textContent = (index + 1) + "/" + TOTAL_ACTS + " - " + title;
+    document.getElementById("story-text").textContent = text;
   }
   let actIdx = 0;
-  document.getElementById("act-next").addEventListener("click", () => { actIdx += 1; updateStory(city.setAct(actIdx)); });
-  document.getElementById("act-prev").addEventListener("click", () => { actIdx -= 1; updateStory(city.setAct(actIdx)); });
+  function goToAct(index) {
+    actIdx = ((index % TOTAL_ACTS) + TOTAL_ACTS) % TOTAL_ACTS;
+    if (actIdx < CITY_ACT_COUNT) {
+      const act = city.setAct(actIdx);
+      updateStory(actIdx, act.title.replace(/^\d+\/\d+ - /, ""), act.text);
+      if (ACT_PROOF_ROWS[actIdx]) { lightProofRow(ACT_PROOF_ROWS[actIdx]); }
+      return;
+    }
+    const act = PAGE_ACTS[actIdx - CITY_ACT_COUNT];
+    act.run();
+    updateStory(actIdx, act.title, act.text);
+  }
+  document.getElementById("act-next").addEventListener("click", () => goToAct(actIdx + 1));
+  document.getElementById("act-prev").addEventListener("click", () => goToAct(actIdx - 1));
+  document.getElementById("btn-trace").addEventListener("click", runKernelTraceDemo);
+  document.getElementById("btn-random").addEventListener("click", runRandomOverlayDemo);
   document.getElementById("story-to-text").addEventListener("click", () => window.qnxSwitchToTextStep(currentInspStep));
   document.getElementById("insp-jump").addEventListener("click", () => window.qnxSwitchToTextStep(currentInspStep));
   document.getElementById("insp-close").addEventListener("click", () => { insp.hidden = true; });
 
   document.getElementById("btn-safe").addEventListener("click", () => city.triggerSafeFrame());
   document.getElementById("btn-spike").addEventListener("click", () => city.triggerUnsafeSpike());
-  document.getElementById("btn-bypass").addEventListener("click", () => city.triggerBypassAttack());
+  document.getElementById("btn-bypass").addEventListener("click", () => { lightProofRow("secpol"); city.triggerBypassAttack(); });
   document.getElementById("btn-chaos").addEventListener("click", () => city.triggerChaosEio());
 
   const btnStress = document.getElementById("btn-stress");
@@ -2514,12 +2844,15 @@ try {
   const btnSpor = document.getElementById("btn-sporadic");
   btnSpor.addEventListener("click", () => {
     const on = city.toggleSporadic();
+    lightProofRow("sporadic");
     btnSpor.textContent = "CPU cap: " + (on ? "on" : "off");
     btnSpor.classList.toggle("good", on);
     btnSpor.classList.toggle("danger", !on);
   });
   const btnLinux = document.getElementById("btn-linux");
   btnLinux.addEventListener("click", () => {
+    clearInterval(traceTimer);
+    randomReadsLeft = 0;
     const panicked = city.toggleLinuxPanic();
     btnLinux.textContent = panicked ? "Restore QNX" : "Linux bug";
     btnLinux.classList.toggle("active", panicked);

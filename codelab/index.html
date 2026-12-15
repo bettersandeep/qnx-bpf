@@ -453,86 +453,84 @@ html[data-view="city"] .layout { display: none; }
 .city-card {
   position: absolute;
   z-index: 3;
-  max-width: 360px;
-  padding: 14px 16px;
-  background: rgba(250, 250, 250, 0.9);
-  backdrop-filter: blur(10px);
+  max-width: 310px;
+  padding: 12px 14px;
+  background: var(--bg);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 2px;
   color: var(--ink);
-  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.14);
-  font: 13.5px/1.45 var(--sans);
+  font: 13px/1.5 var(--sans);
 }
 html[data-theme="dark"] .city-card {
-  background: rgba(15, 23, 42, 0.88);
-  border-color: #334155;
-  color: #f1f5f9;
+  background: #161616;
+  border-color: #2e2e2e;
+  color: #e6e6e6;
 }
-#city-story { top: 16px; left: 16px; }
-#city-inspector { top: 16px; right: 16px; max-width: 340px; }
+#city-story { top: 14px; left: 14px; }
+#city-inspector { top: 14px; right: 14px; max-width: 300px; }
 .city-card h3 {
-  margin: 0 0 6px;
-  font: 600 15px/1.3 var(--serif);
+  margin: 0 0 5px;
+  font: 400 16px/1.25 var(--serif);
 }
-.city-card p { margin: 0 0 8px; font-size: 13px; }
+.city-card p { margin: 0 0 10px; font: 13px/1.5 var(--sans); color: var(--muted); }
 .city-meta {
-  font: 11.5px/1.45 var(--mono);
+  font: 11px/1.45 var(--mono);
   color: var(--muted);
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 .city-dock-wrap {
   position: absolute;
   z-index: 3;
-  left: 16px;
-  right: 16px;
-  bottom: 16px;
+  left: 14px;
+  right: 14px;
+  bottom: 14px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   pointer-events: none;
 }
 .city-ticker {
   pointer-events: auto;
-  padding: 6px 12px;
-  border-radius: 6px;
-  background: rgba(15, 23, 42, 0.86);
-  color: #f8fafc;
-  font: 12px/1.4 var(--mono);
-  max-width: 920px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: var(--bg);
+  color: var(--ink);
+  font: 11.5px/1.4 var(--mono);
+  max-width: 820px;
   text-align: center;
 }
-.city-ticker.err { background: rgba(158, 42, 43, 0.94); }
-.city-ticker.warn { background: rgba(138, 97, 22, 0.94); }
+html[data-theme="dark"] .city-ticker { background: #161616; border-color: #2e2e2e; color: #e6e6e6; }
+.city-ticker.err { border-color: var(--bad); color: var(--bad); }
+.city-ticker.warn { border-color: var(--warn-line); color: var(--warn-line); }
 .city-dock {
   pointer-events: auto;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 8px;
-  padding: 10px 12px;
-  background: rgba(250, 250, 250, 0.92);
-  backdrop-filter: blur(10px);
+  gap: 4px;
+  padding: 6px;
+  background: var(--bg);
   border: 1px solid var(--line);
-  border-radius: 10px;
-  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.16);
+  border-radius: 2px;
 }
 html[data-theme="dark"] .city-dock {
-  background: rgba(15, 23, 42, 0.9);
-  border-color: #334155;
+  background: #161616;
+  border-color: #2e2e2e;
 }
 .city-btn {
-  padding: 7px 11px;
+  padding: 5px 10px;
   border: 1px solid var(--line);
-  border-radius: 5px;
-  background: var(--bg);
+  border-radius: 2px;
+  background: transparent;
   color: var(--ink);
-  font: 600 12px/1.2 var(--sans);
+  font: 500 12px/1.2 var(--sans);
   cursor: pointer;
 }
-.city-btn:hover { border-color: var(--accent); }
-.city-btn.danger { border-color: var(--bad); color: var(--bad); }
-.city-btn.good { border-color: var(--good); color: var(--good); }
+.city-btn:hover { background: var(--surface); border-color: var(--ink); }
+.city-btn.danger { color: var(--bad); }
+.city-btn.good { color: var(--good); }
 .city-btn.active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 #city-hover-tip {
   position: absolute;
@@ -624,35 +622,35 @@ html:not(.js) .needs-js { display: none; }
     <div class="tip-hint">Click to inspect</div>
   </div>
   <div class="city-card" id="city-story">
-    <h3 id="story-title">What You Are Looking At (QNX OS 8.0 + eBPF)</h3>
-    <p id="story-text">eBPF lets you load tiny inspection programs into a live machine without restarting it. On Linux, those programs run inside the OS core (one bug can crash the whole factory). On QNX OS 8.0, we run them in a safe user-space QC Gate inspecting crates on a live conveyor.</p>
-    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-      <button type="button" class="city-btn" id="act-prev">&lt;- Prev</button>
-      <button type="button" class="city-btn active" id="act-next">Next Step -&gt;</button>
-      <button type="button" class="city-btn" id="story-to-text">Read Text Codelab -&gt;</button>
+    <h3 id="story-title">eBPF in user space on QNX 8.0</h3>
+    <p id="story-text">Parts move from Assembly through a user-space QC gate to Packing. Hover any station for details, or click the controls below.</p>
+    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+      <button type="button" class="city-btn" id="act-prev">Prev</button>
+      <button type="button" class="city-btn active" id="act-next">Next</button>
+      <button type="button" class="city-btn" id="story-to-text">Text guide</button>
     </div>
   </div>
   <div class="city-card" id="city-inspector" hidden>
-    <h3 id="insp-name">Select a building</h3>
+    <h3 id="insp-name">Station</h3>
     <div class="city-meta" id="insp-role"></div>
     <p id="insp-summary"></p>
     <div class="city-meta" id="insp-metric"></div>
     <div class="city-meta" id="insp-file"></div>
-    <div style="display:flex;gap:8px;margin-top:8px">
-      <button type="button" class="city-btn active" id="insp-jump">Open Step in Text Codelab -&gt;</button>
+    <div style="display:flex;gap:6px;margin-top:8px">
+      <button type="button" class="city-btn active" id="insp-jump">Read step</button>
       <button type="button" class="city-btn" id="insp-close">Close</button>
     </div>
   </div>
   <div class="city-dock-wrap">
-    <div class="city-ticker" id="city-ticker" aria-live="polite">QNX 8.0 Smart Factory live - send a good or defective part below, or click any station.</div>
+    <div class="city-ticker" id="city-ticker" aria-live="polite">Hover a station or trigger an event below.</div>
     <div class="city-dock">
-      <button type="button" class="city-btn good" id="btn-safe">Send Good Part</button>
-      <button type="button" class="city-btn" id="btn-spike">Send Defective Part (QC Reject + Alert)</button>
-      <button type="button" class="city-btn danger" id="btn-bypass">Try Bypassing QC (secpol EPERM)</button>
-      <button type="button" class="city-btn" id="btn-chaos">Simulate Jam (Chaos EIO)</button>
-      <button type="button" class="city-btn" id="btn-stress">Heavy QC Traffic: OFF</button>
-      <button type="button" class="city-btn good" id="btn-sporadic">CPU Speed Limit: ON</button>
-      <button type="button" class="city-btn danger" id="btn-linux">Compare: Bug on Linux</button>
+      <button type="button" class="city-btn good" id="btn-safe">Good part</button>
+      <button type="button" class="city-btn" id="btn-spike">Bad part</button>
+      <button type="button" class="city-btn danger" id="btn-bypass">Bypass QC</button>
+      <button type="button" class="city-btn" id="btn-chaos">Fault EIO</button>
+      <button type="button" class="city-btn" id="btn-stress">Load: off</button>
+      <button type="button" class="city-btn good" id="btn-sporadic">CPU cap: on</button>
+      <button type="button" class="city-btn danger" id="btn-linux">Linux bug</button>
     </div>
   </div>
 </section>
@@ -2510,20 +2508,20 @@ try {
   const btnStress = document.getElementById("btn-stress");
   btnStress.addEventListener("click", () => {
     const on = city.toggleStress();
-    btnStress.textContent = "Heavy QC Traffic: " + (on ? "ON" : "OFF");
+    btnStress.textContent = "Load: " + (on ? "on" : "off");
     btnStress.classList.toggle("active", on);
   });
   const btnSpor = document.getElementById("btn-sporadic");
   btnSpor.addEventListener("click", () => {
     const on = city.toggleSporadic();
-    btnSpor.textContent = "CPU Speed Limit: " + (on ? "ON" : "OFF");
+    btnSpor.textContent = "CPU cap: " + (on ? "on" : "off");
     btnSpor.classList.toggle("good", on);
     btnSpor.classList.toggle("danger", !on);
   });
   const btnLinux = document.getElementById("btn-linux");
   btnLinux.addEventListener("click", () => {
     const panicked = city.toggleLinuxPanic();
-    btnLinux.textContent = panicked ? "Restore QNX OS 8.0" : "Compare: Bug on Linux";
+    btnLinux.textContent = panicked ? "Restore QNX" : "Linux bug";
     btnLinux.classList.toggle("active", panicked);
   });
 } catch (err) {

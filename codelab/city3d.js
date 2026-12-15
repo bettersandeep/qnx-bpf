@@ -73,28 +73,28 @@ const BUILDINGS = {
 
 const STORY_ACTS = [
   {
-    title: "What You Are Looking At (QNX OS 8.0 + eBPF)",
-    text: "eBPF lets you load tiny inspection programs into a live system without rebooting. On Linux, eBPF runs inside the kernel (one bug can crash everything). Here on QNX OS 8.0, eBPF runs as a safe user-space QC Gate inspecting parts on a live factory conveyor.",
+    title: "1/5 - eBPF in user space",
+    text: "Parts move from Assembly through a user-space QC gate to Packing. On QNX 8.0, inspection code stays out of the kernel.",
     focus: "procnto",
   },
   {
-    title: "Step 1: Catching Defective Parts Without Stopping the Line",
-    text: "A faulty sensor puts a defective amber crate (value=9999) on the belt. Our hot-loaded sensor_guard.bpf.o filter scans it under the laser gantry in +6.22 us, kicks it off the belt (errno=13), and alerts the Control Room - zero driver rebuild or reboot.",
+    title: "2/5 - Drop bad parts live",
+    text: "sensor_guard.bpf.o scans each crate in +6.22 us and kicks out-of-range frames (9999) down the reject chute with no reboot.",
     focus: "bpfd",
   },
   {
-    title: "Step 2: Stopping Uninspected Shortcuts (QNX secpol)",
-    text: "What if a buggy app tries to skip QC and dump crates directly into the Packing Bay (/dev/priv/sensor0)? QNX secpol's laser fence blocks it in the kernel with EPERM and flashes an alarm.",
+    title: "3/5 - No bypass around QC",
+    text: "A client that tries to open /dev/priv/sensor0 directly hits the QNX secpol fence and fails in the kernel with EPERM.",
     focus: "driver",
   },
   {
-    title: "Step 3: Keeping the Robot Arm Fast Under Heavy QC Traffic",
-    text: "When 31,251 heavy QC inspections flood Core 1, QNX puts a CPU speed limit (SCHED_SPORADIC) on the QC workers and keeps the Safety Robot Arm on its own core (Core 0). The arm never slows down.",
+    title: "4/5 - Protect the robot arm",
+    text: "SCHED_SPORADIC caps busy QC workers on Core 1 while RUNMASK keeps the 1,000 Hz robot arm running uninterrupted on Core 0.",
     focus: "brakes",
   },
   {
-    title: "Step 4: Live Fault Drills & Control Room Alerts",
-    text: "Attach chaos_fault.bpf.o to simulate EIO jams and test recovery live while /dev/shmem streams every alert to QNX-BPF Studio. Click Text Codelab above to build and run the real C code on QNX 8.0.",
+    title: "5/5 - Fault drills and shared memory",
+    text: "chaos_fault.bpf.o injects EIO without editing the driver, while /dev/shmem streams counters lock-free to Studio.",
     focus: "shmem",
   },
 ];
@@ -1704,7 +1704,7 @@ export function initQnxCity(container, callbacks) {
     if (state.linuxPanic) { emitLog("Linux kernel panicked! Click Restore QNX 8.0 first.", "err"); return; }
     spawnCrate([beltStart, beltGate, beltEnd], 0x22c55e, 3.6, () => {
       state.stats.passed += 1;
-      emitLog("Good part (0x100, val=500): PASSED eBPF QC Gate (+6.22 us) -> Packing Bay!", "ok");
+      emitLog("Good part (0x100, val 500) passed QC in +6.22 us.", "ok");
     });
   }
 
@@ -1731,7 +1731,7 @@ export function initQnxCity(container, callbacks) {
         [new THREE.Vector3(gx, 3.9, BELT_Z), new THREE.Vector3(5, 7.6, 0), ALERT_BEACON_WORLD.clone()],
         0xf59e0b, 9, () => flashAlertBeacon(0xf59e0b)
       );
-      emitLog("QC ALERT! Defective part (0x900, val=9999) rejected down chute (errno=13) -> Control Room alerted!", "warn");
+      emitLog("Bad part (0x900, val 9999) rejected at QC (errno 13).", "warn");
     });
   }
 
@@ -1751,7 +1751,7 @@ export function initQnxCity(container, callbacks) {
       spawnShockwave(fenceHit.x, 0.16, fenceHit.z, 0xef4444);
       spawnCrate([fenceHit.clone(), new THREE.Vector3(-6.5, 0.27, BYPASS_Z)], 0xef4444, 8);
       flashAlertBeacon(0xef4444);
-      emitLog("SECURITY ALERT (EPERM): Station tried to skip QC -> Blocked by QNX secpol Safety Fence!", "err");
+      emitLog("Direct open of /dev/priv/sensor0 blocked by QNX secpol (EPERM).", "err");
     });
   }
 
@@ -1762,7 +1762,7 @@ export function initQnxCity(container, callbacks) {
       flashLaser(0xa855f7);
       spawnShockwave(beltGate.x, 0.16, BELT_Z, 0xa855f7);
       flashAlertBeacon(0xa855f7);
-      emitLog("FAULT DRILL: chaos_fault.bpf.o injected EIO (errno=5) to test jam recovery with zero driver edits!", "warn");
+      emitLog("chaos_fault returned EIO (errno 5) without touching the driver.", "warn");
     });
   }
 
@@ -1796,12 +1796,12 @@ export function initQnxCity(container, callbacks) {
       brakeBeaconMat.color.setHex(0xef4444);
       brakeBeaconMat.emissive.setHex(0xef4444);
       pulseRingMat.color.setHex(0xef4444);
-      emitLog("LINUX RING-0 COMPARISON: QC bug caused KERNEL PANIC! Factory & 1 kHz Safety Arm blacked out.", "err");
+      emitLog("Linux kernel panic: a ring-0 filter bug stops the whole machine.", "err");
     } else {
       brakeBeaconMat.color.setHex(0x10b981);
       brakeBeaconMat.emissive.setHex(0x10b981);
       pulseRingMat.color.setHex(0x10b981);
-      emitLog("Restored QNX OS 8.0 Factory: QC isolated in user space, 1 kHz Safety Arm running!", "ok");
+      emitLog("QNX 8.0 restored: filter stays in user space; robot arm keeps running.", "ok");
     }
     return state.linuxPanic;
   }

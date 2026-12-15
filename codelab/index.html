@@ -409,6 +409,128 @@ th { font: 600 12px/1.4 var(--mono); text-transform: uppercase; letter-spacing: 
   min-height: 2.9em;
 }
 
+.mode-switch {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--surface);
+}
+.mode-switch button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 5px 11px;
+  font: 600 12px/1.2 var(--sans);
+  cursor: pointer;
+}
+.mode-switch button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+#city-stage {
+  position: relative;
+  width: 100%;
+  height: calc(100vh - 58px);
+  min-height: 540px;
+  overflow: hidden;
+  display: none;
+}
+html[data-view="city"] #city-stage { display: block; }
+html[data-view="city"] .layout { display: none; }
+#city-canvas-wrap {
+  position: absolute;
+  inset: 0;
+}
+.city-card {
+  position: absolute;
+  z-index: 3;
+  max-width: 360px;
+  padding: 14px 16px;
+  background: rgba(250, 250, 250, 0.9);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.14);
+  font: 13.5px/1.45 var(--sans);
+}
+html[data-theme="dark"] .city-card {
+  background: rgba(15, 23, 42, 0.88);
+  border-color: #334155;
+  color: #f1f5f9;
+}
+#city-story { top: 16px; left: 16px; }
+#city-inspector { top: 16px; right: 16px; max-width: 340px; }
+.city-card h3 {
+  margin: 0 0 6px;
+  font: 600 15px/1.3 var(--serif);
+}
+.city-card p { margin: 0 0 8px; font-size: 13px; }
+.city-meta {
+  font: 11.5px/1.45 var(--mono);
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+.city-dock-wrap {
+  position: absolute;
+  z-index: 3;
+  left: 16px;
+  right: 16px;
+  bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+.city-ticker {
+  pointer-events: auto;
+  padding: 6px 12px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.86);
+  color: #f8fafc;
+  font: 12px/1.4 var(--mono);
+  max-width: 920px;
+  text-align: center;
+}
+.city-ticker.err { background: rgba(158, 42, 43, 0.94); }
+.city-ticker.warn { background: rgba(138, 97, 22, 0.94); }
+.city-dock {
+  pointer-events: auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 12px;
+  background: rgba(250, 250, 250, 0.92);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.16);
+}
+html[data-theme="dark"] .city-dock {
+  background: rgba(15, 23, 42, 0.9);
+  border-color: #334155;
+}
+.city-btn {
+  padding: 7px 11px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--ink);
+  font: 600 12px/1.2 var(--sans);
+  cursor: pointer;
+}
+.city-btn:hover { border-color: var(--accent); }
+.city-btn.danger { border-color: var(--bad); color: var(--bad); }
+.city-btn.good { border-color: var(--good); color: var(--good); }
+.city-btn.active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+@media (max-width: 860px) {
+  #city-inspector { display: none !important; }
+  #city-story { max-width: calc(100% - 32px); }
+}
+
 footer.pager {
   display: flex;
   justify-content: space-between;
@@ -443,12 +565,51 @@ html:not(.js) .needs-js { display: none; }
 <a class="skip" href="#content">Skip to the content</a>
 <header class="top">
   <a class="brand" href="https://bettersandeep.com/">bettersandeep.com</a>
-  <h1>Building Deterministic, Microkernel-Isolated eBPF on QNX OS 8.0</h1>
+  <h1>QNX-BPF: The 1-Millisecond City</h1>
+  <div class="mode-switch needs-js" role="group" aria-label="View mode">
+    <button type="button" id="view-city-btn" aria-pressed="true">3D City</button>
+    <button type="button" id="view-text-btn" aria-pressed="false">Text Codelab (8 Steps)</button>
+  </div>
   <a class="brand" href="https://qnx-bpf.bettersandeep.com/studio/">Replay Studio</a>
   <a class="brand" href="https://github.com/bettersandeep/qnx-bpf">GitHub</a>
   <span id="time-left" aria-live="polite"></span>
   <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Toggle theme">Dark</button>
 </header>
+<section id="city-stage" aria-label="Interactive 3D QNX-BPF City">
+  <div id="city-canvas-wrap"></div>
+  <div class="city-card" id="city-story">
+    <h3 id="story-title">Act 1 of 5 - The 1-Millisecond City (110 km/h)</h3>
+    <p id="story-text">An autonomous car is cruising at 110 km/h. Its 1 kHz Brake Tower (North, Core 0, 50f) must pulse every 1 ms. Drag to orbit, scroll to zoom, or click any building.</p>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <button type="button" class="city-btn" id="act-prev">&lt;- Prev</button>
+      <button type="button" class="city-btn active" id="act-next">Next Act -&gt;</button>
+      <button type="button" class="city-btn" id="story-to-text">Read Text Codelab -&gt;</button>
+    </div>
+  </div>
+  <div class="city-card" id="city-inspector" hidden>
+    <h3 id="insp-name">Select a building</h3>
+    <div class="city-meta" id="insp-role"></div>
+    <p id="insp-summary"></p>
+    <div class="city-meta" id="insp-metric"></div>
+    <div class="city-meta" id="insp-file"></div>
+    <div style="display:flex;gap:8px;margin-top:8px">
+      <button type="button" class="city-btn active" id="insp-jump">Open Step in Text Codelab -&gt;</button>
+      <button type="button" class="city-btn" id="insp-close">Close</button>
+    </div>
+  </div>
+  <div class="city-dock-wrap">
+    <div class="city-ticker" id="city-ticker" aria-live="polite">Live QNX 8.0 City ready - trigger a crisis below or click any 3D district.</div>
+    <div class="city-dock">
+      <button type="button" class="city-btn good" id="btn-safe">Send Safe Frame</button>
+      <button type="button" class="city-btn" id="btn-spike">Phantom Spike 0x900 (DROP)</button>
+      <button type="button" class="city-btn danger" id="btn-bypass">Direct Bypass (secpol EPERM)</button>
+      <button type="button" class="city-btn" id="btn-chaos">Chaos Fault (EIO)</button>
+      <button type="button" class="city-btn" id="btn-stress">Stress Flood: OFF</button>
+      <button type="button" class="city-btn good" id="btn-sporadic">SCHED_SPORADIC: ON</button>
+      <button type="button" class="city-btn danger" id="btn-linux">Compare: Linux Ring-0 Bug</button>
+    </div>
+  </div>
+</section>
 <div class="layout">
 <nav class="steps" aria-label="Codelab steps">
 <ol>
@@ -2212,12 +2373,36 @@ rm -f /tmp/telemetry /tmp/mediator /tmp/sensor /tmp/read_sensor /tmp/rt_isolatio
     document.documentElement.setAttribute("data-theme", mode);
     themeBtn.textContent = mode === "dark" ? "Light" : "Dark";
     saveSetting("qnxbpf-theme", mode);
+    window.dispatchEvent(new CustomEvent("qnxbpf-theme", { detail: mode }));
   }
   applyTheme(loadSetting("qnxbpf-theme") === "dark" ? "dark" : "light");
   themeBtn.addEventListener("click", () => {
     const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
     applyTheme(next);
   });
+
+  /* 3D City <-> Text Codelab View Switcher */
+  const viewCityBtn = document.getElementById("view-city-btn");
+  const viewTextBtn = document.getElementById("view-text-btn");
+  function setViewMode(mode) {
+    const next = mode === "text" ? "text" : "city";
+    root.setAttribute("data-view", next);
+    viewCityBtn.setAttribute("aria-pressed", String(next === "city"));
+    viewTextBtn.setAttribute("aria-pressed", String(next === "text"));
+    saveSetting("qnxbpf-view", next);
+    window.dispatchEvent(new CustomEvent("qnxbpf-view", { detail: next }));
+  }
+  window.qnxSwitchToTextStep = function (stepNum) {
+    setViewMode("text");
+    if (stepNum >= 1 && stepNum <= steps.length) {
+      showStep(stepNum - 1, true);
+    }
+  };
+  viewCityBtn.addEventListener("click", () => setViewMode("city"));
+  viewTextBtn.addEventListener("click", () => setViewMode("text"));
+  const urlParams = new URLSearchParams(location.search);
+  const initialView = (urlParams.get("view") === "text" || readStepFromAddress() >= 0) ? "text" : "city";
+  setViewMode(initialView);
 
   /* First view: the address, then the saved step, then Step 1. */
   let firstStep = readStepFromAddress();
@@ -2227,6 +2412,78 @@ rm -f /tmp/telemetry /tmp/mediator /tmp/sensor /tmp/read_sensor /tmp/rt_isolatio
   }
   showStep(firstStep, false);
 }());
+</script>
+<script type="module">
+import { initQnxCity } from "./city3d.js";
+
+const wrap = document.getElementById("city-canvas-wrap");
+const ticker = document.getElementById("city-ticker");
+const insp = document.getElementById("city-inspector");
+let currentInspStep = 1;
+
+function showTicker(msg, tone) {
+  ticker.textContent = msg;
+  ticker.className = "city-ticker" + (tone === "err" ? " err" : (tone === "warn" ? " warn" : ""));
+}
+
+try {
+  const city = initQnxCity(wrap, {
+    onLog: (msg, tone) => showTicker(msg, tone),
+    onSelectBuilding: (key, b) => {
+      currentInspStep = b.step;
+      document.getElementById("insp-name").textContent = b.name;
+      document.getElementById("insp-role").textContent = b.role;
+      document.getElementById("insp-summary").textContent = b.summary;
+      document.getElementById("insp-metric").textContent = "Verified QNX 8.0: " + b.metric;
+      document.getElementById("insp-file").textContent = "Source: " + b.file;
+      document.getElementById("insp-jump").textContent = "Open Step " + b.step + " in Text Codelab ->";
+      insp.hidden = false;
+    },
+  });
+
+  city.applyTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "night" : "day");
+  window.addEventListener("qnxbpf-theme", (e) => city.applyTheme(e.detail === "dark" ? "night" : "day"));
+  window.addEventListener("qnxbpf-view", (e) => { if (e.detail === "city") { setTimeout(() => city.resize(), 40); } });
+
+  function updateStory(act) {
+    document.getElementById("story-title").textContent = act.title;
+    document.getElementById("story-text").textContent = act.text;
+  }
+  let actIdx = 0;
+  document.getElementById("act-next").addEventListener("click", () => { actIdx += 1; updateStory(city.setAct(actIdx)); });
+  document.getElementById("act-prev").addEventListener("click", () => { actIdx -= 1; updateStory(city.setAct(actIdx)); });
+  document.getElementById("story-to-text").addEventListener("click", () => window.qnxSwitchToTextStep(currentInspStep));
+  document.getElementById("insp-jump").addEventListener("click", () => window.qnxSwitchToTextStep(currentInspStep));
+  document.getElementById("insp-close").addEventListener("click", () => { insp.hidden = true; });
+
+  document.getElementById("btn-safe").addEventListener("click", () => city.triggerSafeFrame());
+  document.getElementById("btn-spike").addEventListener("click", () => city.triggerUnsafeSpike());
+  document.getElementById("btn-bypass").addEventListener("click", () => city.triggerBypassAttack());
+  document.getElementById("btn-chaos").addEventListener("click", () => city.triggerChaosEio());
+
+  const btnStress = document.getElementById("btn-stress");
+  btnStress.addEventListener("click", () => {
+    const on = city.toggleStress();
+    btnStress.textContent = "Stress Flood: " + (on ? "ON" : "OFF");
+    btnStress.classList.toggle("active", on);
+  });
+  const btnSpor = document.getElementById("btn-sporadic");
+  btnSpor.addEventListener("click", () => {
+    const on = city.toggleSporadic();
+    btnSpor.textContent = "SCHED_SPORADIC: " + (on ? "ON" : "OFF");
+    btnSpor.classList.toggle("good", on);
+    btnSpor.classList.toggle("danger", !on);
+  });
+  const btnLinux = document.getElementById("btn-linux");
+  btnLinux.addEventListener("click", () => {
+    const panicked = city.toggleLinuxPanic();
+    btnLinux.textContent = panicked ? "Restore QNX OS 8.0" : "Compare: Linux Ring-0 Bug";
+    btnLinux.classList.toggle("active", panicked);
+  });
+} catch (err) {
+  showTicker("WebGL 3D unavailable in this browser - switching to Text Codelab.", "warn");
+  if (window.qnxSwitchToTextStep) { window.qnxSwitchToTextStep(1); }
+}
 </script>
 </body>
 </html>

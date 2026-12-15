@@ -509,12 +509,79 @@ html[data-theme="dark"] .city-ticker { background: #161616; border-color: #2e2e2
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 4px;
-  padding: 6px;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
   background: var(--bg);
   border: 1px solid var(--line);
-  border-radius: 2px;
+  border-radius: 4px;
+  max-width: 1180px;
 }
+.dock-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.dock-sep {
+  width: 1px;
+  height: 20px;
+  background: var(--line);
+  margin: 0 4px;
+}
+.dock-label {
+  font: 600 10.5px/1 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  margin-right: 2px;
+}
+.city-labels-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  overflow: hidden;
+}
+.city-station-pill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.18);
+  background: rgba(255, 252, 245, 0.94);
+  color: #0f172a;
+  font: 600 11.5px/1.2 var(--sans);
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18);
+  cursor: pointer;
+  will-change: transform;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+.city-station-pill:hover {
+  background: #ffffff;
+  border-color: #0f766e;
+}
+.city-station-pill .pill-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+html[data-theme="dark"] .city-station-pill {
+  background: rgba(15, 23, 42, 0.92);
+  color: #f8fafc;
+  border-color: rgba(148, 163, 184, 0.35);
+}
+html[data-theme="dark"] .city-station-pill:hover {
+  background: #1e293b;
+  border-color: #38bdf8;
+}
+html[data-view="city"] #time-left { display: none; }
 html[data-theme="dark"] .city-dock {
   background: #161616;
   border-color: #2e2e2e;
@@ -564,19 +631,19 @@ html[data-theme="dark"] #city-hover-tip {
 html[data-theme="dark"] #city-hover-tip .tip-role { color: #cbd5e1; }
 html[data-theme="dark"] #city-hover-tip .tip-metric { color: #fbbf24; }
 html[data-theme="dark"] #city-hover-tip .tip-hint { color: #94a3b8; }
-#city-proof { left: 14px; bottom: 124px; max-width: 330px; }
-#city-proof h3 { font-size: 14px; }
+#city-proof { right: 14px; left: auto; bottom: 136px; max-width: 300px; padding: 8px 10px; }
+#city-proof h3 { font-size: 13px; margin-bottom: 4px; }
 .proof-row {
   display: grid;
-  grid-template-columns: 118px minmax(0, 1fr);
-  gap: 8px;
-  padding: 4px 6px;
+  grid-template-columns: 102px minmax(0, 1fr);
+  gap: 6px;
+  padding: 3px 5px;
   border-left: 2px solid transparent;
-  font: 11.5px/1.45 var(--mono);
+  font: 11px/1.35 var(--mono);
   color: var(--muted);
   transition: background 0.2s ease, border-color 0.2s ease;
 }
-.proof-row b { font: 600 11.5px/1.45 var(--sans); color: var(--ink); }
+.proof-row b { font: 600 11px/1.35 var(--sans); color: var(--ink); }
 .proof-row.lit { border-left-color: var(--good); background: var(--surface); color: var(--ink); }
 @media (max-width: 860px), (max-height: 640px) {
   #city-proof { display: none; }
@@ -662,21 +729,28 @@ html:not(.js) .needs-js { display: none; }
     <h3>Recorded on QNX OS 8.0 (x86_64 QEMU)</h3>
     <div class="proof-row" data-proof="secpol"><b>secpol mediation</b><span>direct open of /dev/priv/sensor0: EPERM</span></div>
     <div class="proof-row" data-proof="sporadic"><b>SCHED_SPORADIC</b><span>15 ms / 100 ms on Core 1, +6.22 us VM delta</span></div>
-    <div class="proof-row" data-proof="trace"><b>Kernel trace</b><span>6,839 live events, .kev of 2,022 events, 1,892 traceprinter lines</span></div>
+    <div class="proof-row" data-proof="trace"><b>Kernel trace</b><span>6,839 live events; 2-buf .kev dump (2,022 events, 1,892 traceprinter lines)</span></div>
     <div class="proof-row" data-proof="random"><b>/dev/random overlay</b><span>64 B of real stock bytes, 4/4 BPF calls passed</span></div>
   </div>
   <div class="city-dock-wrap">
-    <div class="city-ticker" id="city-ticker" aria-live="polite">Hover a station or trigger an event below.</div>
+    <div class="city-ticker" id="city-ticker" aria-live="polite">Try a scenario below or click any labeled station in the 3D factory.</div>
     <div class="city-dock">
-      <button type="button" class="city-btn" id="btn-trace">Kernel trace</button>
-      <button type="button" class="city-btn" id="btn-random">/dev/random</button>
-      <button type="button" class="city-btn good" id="btn-safe">Good part</button>
-      <button type="button" class="city-btn" id="btn-spike">Bad part</button>
-      <button type="button" class="city-btn danger" id="btn-bypass">Bypass QC</button>
-      <button type="button" class="city-btn" id="btn-chaos">Fault EIO</button>
-      <button type="button" class="city-btn" id="btn-stress">Load: off</button>
-      <button type="button" class="city-btn good" id="btn-sporadic">CPU cap: on</button>
-      <button type="button" class="city-btn danger" id="btn-linux">Linux bug</button>
+      <div class="dock-group" role="group" aria-label="Try a scenario">
+        <span class="dock-label">Try a Scenario:</span>
+        <button type="button" class="city-btn good" id="btn-safe">1. Normal Sensor Frame</button>
+        <button type="button" class="city-btn" id="btn-spike">2. Bad Sensor Frame (0x900)</button>
+        <button type="button" class="city-btn danger" id="btn-bypass">3. Direct Bypass Attack</button>
+        <button type="button" class="city-btn" id="btn-chaos">4. Chaos Fault (EIO)</button>
+        <button type="button" class="city-btn" id="btn-trace">5. Live Kernel Trace (.kev)</button>
+        <button type="button" class="city-btn" id="btn-random">6. Stock /dev/random Overlay</button>
+        <button type="button" class="city-btn danger" id="btn-linux">7. Linux Ring-0 Bug vs QNX</button>
+      </div>
+      <span class="dock-sep" aria-hidden="true"></span>
+      <div class="dock-group" role="group" aria-label="Isolation toggles">
+        <span class="dock-label">Toggles:</span>
+        <button type="button" class="city-btn" id="btn-stress">Load: off</button>
+        <button type="button" class="city-btn good" id="btn-sporadic">CPU cap: on</button>
+      </div>
     </div>
   </div>
 </section>
@@ -2830,10 +2904,23 @@ try {
   document.getElementById("insp-jump").addEventListener("click", () => window.qnxSwitchToTextStep(currentInspStep));
   document.getElementById("insp-close").addEventListener("click", () => { insp.hidden = true; });
 
-  document.getElementById("btn-safe").addEventListener("click", () => city.triggerSafeFrame());
-  document.getElementById("btn-spike").addEventListener("click", () => city.triggerUnsafeSpike());
-  document.getElementById("btn-bypass").addEventListener("click", () => { lightProofRow("secpol"); city.triggerBypassAttack(); });
-  document.getElementById("btn-chaos").addEventListener("click", () => city.triggerChaosEio());
+  document.getElementById("btn-safe").addEventListener("click", () => {
+    showTicker("Scenario 1: Normal sensor frame passes sensor_guard (+6.22 us) and reaches /dev/priv/sensor0.", "ok");
+    city.triggerSafeFrame();
+  });
+  document.getElementById("btn-spike").addEventListener("click", () => {
+    showTicker("Scenario 2: Bad sensor frame (0x900) dropped by eBPF QC gate -> client receives EACCES.", "warn");
+    city.triggerUnsafeSpike();
+  });
+  document.getElementById("btn-bypass").addEventListener("click", () => {
+    lightProofRow("secpol");
+    showTicker("Scenario 3: Direct open(/dev/priv/sensor0) blocked by QNX secpol -> kernel returns EPERM.", "err");
+    city.triggerBypassAttack();
+  });
+  document.getElementById("btn-chaos").addEventListener("click", () => {
+    showTicker("Scenario 4: chaos_fault.bpf.o injects EIO zero-reboot to test driver error recovery.", "warn");
+    city.triggerChaosEio();
+  });
 
   const btnStress = document.getElementById("btn-stress");
   btnStress.addEventListener("click", () => {
@@ -2854,8 +2941,13 @@ try {
     clearInterval(traceTimer);
     randomReadsLeft = 0;
     const panicked = city.toggleLinuxPanic();
-    btnLinux.textContent = panicked ? "Restore QNX" : "Linux bug";
+    btnLinux.textContent = panicked ? "Restore QNX" : "7. Linux Ring-0 Bug vs QNX";
     btnLinux.classList.toggle("active", panicked);
+    if (panicked) {
+      showTicker("Scenario 7: Ring-0 bug halts a monolithic kernel; on QNX 8.0 only user-space qnx-bpfd restarts while Core 0 keeps running.", "err");
+    } else {
+      showTicker("Restored QNX 8.0 microkernel isolation: Core 0 control loop and user-space QC gate running cleanly.", "ok");
+    }
   });
 } catch (err) {
   showTicker("WebGL 3D unavailable in this browser - switching to Text Codelab.", "warn");
